@@ -24,6 +24,19 @@ export interface ExportBundle {
   entries: MemoryEntry[];
 }
 
+/**
+ * A recovered memory is exported under its own format name on purpose: a
+ * verifier that knows nothing about trust periods must reject it, not pass it.
+ */
+export interface RecoveredExportBundle {
+  format: "verifiable-memory-recovered-bundle";
+  version: "0.2";
+  exportedAt: string;
+  assurance: import("./trust.js").Assurance;
+  continuity: import("./trust.js").Continuity;
+  entries: Array<MemoryEntry & { historicalContinuity?: "not_accredited" }>;
+}
+
 export type ToolName =
   | "remember"
   | "recall"
@@ -49,7 +62,8 @@ export type ConditionalAppendIntegrityStatus =
   | "witness_missing"
   | "witness_unavailable"
   | "witness_mismatch"
-  | "witness_unexpected_when_empty";
+  | "witness_unexpected_when_empty"
+  | "witness_required";
 
 /**
  * Result of insertEntryIfVerifiedHead — a single verified conditional
@@ -126,6 +140,8 @@ export interface VerifiedEntry {
   readonly prevHash: string | null;
   readonly entryHash: string;
   readonly createdAt: string;
+  /** Present only on entries that predate a recovery which could not accredit them. */
+  readonly historicalContinuity?: "not_accredited";
 }
 
 export interface ReadVerifiedSnapshotQuery {
@@ -167,7 +183,7 @@ export type SnapshotIntegrityStatus =
 export type ReadVerifiedSnapshotResult =
   | {
       readonly ok: true;
-      readonly status: "verified";
+      readonly status: "verified" | "partially_verified";
       /** Genesis entryHash for a non-empty verified chain; null only for a genuinely empty chain. */
       readonly historyId: string | null;
       /** Pass this back as `expectedHead` to append_if_verified_head or `expectedSnapshotHead` to paginate. Null only for a genuinely empty chain. */
@@ -176,6 +192,9 @@ export type ReadVerifiedSnapshotResult =
       readonly chainLength: number;
       readonly nextSequence: number | null;
       readonly witnessStatus: "confirmed" | "empty_chain";
+      readonly assurance?: import("./trust.js").Assurance;
+      /** Present only when a recovery exists or one went missing. */
+      readonly continuity?: import("./trust.js").Continuity;
     }
   | {
       readonly ok: false;

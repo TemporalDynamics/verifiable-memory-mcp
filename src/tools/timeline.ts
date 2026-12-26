@@ -1,9 +1,10 @@
-import { getTimeline } from "../db.js";
+import { getTimeline, recoveredView, markEntry } from "../db.js";
 import { ToolResponse } from "../types.js";
 
 export function timeline(args: { tag?: string; limit?: number; includeContent?: boolean }): ToolResponse {
   const limit = args.limit ?? 50;
   const entries = getTimeline(args.tag, limit);
+  const view = recoveredView();
 
   return {
     content: [
@@ -15,7 +16,8 @@ export function timeline(args: { tag?: string; limit?: number; includeContent?: 
             tag: args.tag ?? null,
             count: entries.length,
             includeContent: args.includeContent ?? false,
-            entries: entries.map((e) => ({
+            ...(view ? { assurance: view.assurance, continuity: view.continuity } : {}),
+            entries: entries.map((e) => markEntry(view, {
               id: e.id,
               createdAt: e.createdAt,
               content: args.includeContent ? e.content : (e.content.length > 120 ? e.content.slice(0, 120) + "..." : e.content),

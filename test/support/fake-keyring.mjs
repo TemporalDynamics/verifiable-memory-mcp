@@ -36,12 +36,22 @@ function writeStore(store) {
   renameSync(tmpPath, STORE_PATH);
 }
 
+// VMCP_TEST_SIGNAL: the process signals itself once, between a commit and its witness.
+let signalled = false;
+function signalDuringWrite(key) {
+  const signal = process.env.VMCP_TEST_SIGNAL;
+  if (!signal || signalled || !/:(pending-)?state-root-/.test(key)) return;
+  signalled = true;
+  process.kill(process.pid, signal);
+}
+
 export class Entry {
   constructor(service, account) {
     this.key = `${service}:${account}`;
   }
 
   setPassword(password) {
+    signalDuringWrite(this.key);
     const store = readStore();
     store[this.key] = password;
     writeStore(store);
@@ -59,4 +69,10 @@ export class Entry {
     writeStore(store);
     return true;
   }
+}
+
+export function findCredentials(service) {
+  return Object.entries(readStore())
+    .filter(([key]) => key.startsWith(`${service}:`))
+    .map(([key, password]) => ({ account: key.slice(service.length + 1), password }));
 }

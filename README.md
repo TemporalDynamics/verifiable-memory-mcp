@@ -88,6 +88,61 @@ If someone inserts, removes, or reorders entries, the chain breaks.
 | `chain` | Validate the full chain and detect breaks or reordering |
 | `timeline` | List memories chronologically, optionally filtered by tag |
 | `export` | Export a portable, verifiable Evidence Record |
+| `append_if_verified_head` | Append only if the verified chain head and OS keychain witness match `expectedHead` (fail-closed CAS) |
+| `read_verified_snapshot` | Read a structurally and witness-verified snapshot of the chain with optional pagination |
+
+## Environment audit & recovery CLI (human-only)
+
+When installing `verifiable-memory-mcp` into an existing agent workspace — whether on an individual workstation or across independent developer machines in a team — four terminal subcommands operate outside MCP (**never exposed as MCP tools**):
+
+| Command | Description |
+|---|---|
+| `verifiable-memory-mcp audit` | Read-only inspection of declared local skills (full folder hashed recursively), rule/instruction files, MCP server configurations (allowlist-only metadata), `settings.json` hooks (allowlist-only metadata), coverage boundaries, unreadable paths, memory integrity state, and advisory signals |
+| `verifiable-memory-mcp snapshot` | Requires an interactive terminal (TTY), previews detected changes against the selected reference, asks for explicit confirmation, and appends an allowlist-only snapshot (`vmmcp.env.snapshot.v1`) to `env-snapshots.db`. Preserves all prior snapshots; does **not** move the selected reference unless `--set-reference` is explicitly passed and confirmed |
+| `verifiable-memory-mcp diff` | Verifies both `memory.db` and `env-snapshots.db` first, always shows how many snapshots exist for the project plus both the selected reference and the latest snapshot, and compares against the selected reference (or an explicit `--baseline <id\|hash>` of the same project) |
+| `verifiable-memory-mcp recover [--from <file> \| --unwitnessed]` | Explicit operator-driven recovery for a `memory.db`/witness discrepancy (interactive TTY + typed confirmation word; see [State Root recovery](#state-root-recovery) below) |
+
+### Reproducible example
+
+```bash
+# 1. Inspect your current environment without creating or modifying any database
+npx verifiable-memory-mcp audit
+
+# 2. Record an initial reference snapshot interactively in your terminal
+npx verifiable-memory-mcp snapshot
+
+# 3. Later, check what changed against your selected reference
+npx verifiable-memory-mcp diff --exit-code
+
+# 4. After reviewing changes, record an additional snapshot (keeps prior reference active)
+npx verifiable-memory-mcp snapshot
+
+#    Or explicitly promote the new snapshot to become the selected reference:
+npx verifiable-memory-mcp snapshot --set-reference
+
+# 5. Compare against any preserved historical snapshot of the same project
+npx verifiable-memory-mcp diff --baseline snap_a1b2c3d4
+```
+
+### `diff` exit codes (with `--exit-code`)
+
+| Exit code | Meaning |
+|---|---|
+| `0` | Verified unchanged within declared coverage (`diffStatus: "unchanged"`) |
+| `1` | Environment changes detected (`diffStatus: "changes_detected"`), or missing/mismatched baseline |
+| `2` | Integrity failure (`memory.db` or `env-snapshots.db` altered / witness mismatch) |
+| `3` | Incomplete verification (`diffStatus: "incomplete_verification"` — unreadable/unverifiable files, malformed configs, or detected unsupported configs prevented confirming absence of changes) |
+
+### Privacy by construction, declared coverage, and explicit limitations
+
+- **Allowlist-only storage (privacy by construction):** MCP server and hook entries store **only** expressly permitted structural fields (`name`, `scope`, `sourceFile`, `transport`, safe single-token `executableBasename`, `argCount`, `urlScheme`, bare `urlHost`, `urlPort`, sorted `envKeys`, sorted `headerKeys`, `disabled`, hook `eventName`, safe `matcher`, `handlerTypes`, safe `handlerExecutables`, `handlerUrlHosts`). Raw `args`, full command paths or compound shell strings, URL credentials/paths/queries/fragments, `env` values, HTTP header values, raw hook commands, prompts, and file contents are **excluded by design** and never persisted or directly hashed.
+- **What changes are NOT detectable by design:** because sensitive fields are excluded rather than stored, changes limited strictly to MCP argument values (with the same `argCount`), `env` values, HTTP header values, URL paths/queries, `cwd`, inline hook arguments, `node_modules` inside a skill, `.claude/agents`, nested subdirectory `AGENTS.md` files, or internal contents of unsupported config formats (e.g. `.mcp.yaml`) are not detected as structured config diffs.
+- **Separation from MCP tools & honest threat boundary:** `audit`, `snapshot`, and `diff` are **not exposed as MCP tools**, and snapshots are stored in a dedicated append-only ledger (`~/.verifiable-memory-mcp/env-snapshots.db`) with its own OS keychain witness — so a prompt-injected agent calling `remember` or `append_if_verified_head` cannot forge a baseline snapshot. Requiring an interactive TTY and confirmation for `snapshot` reduces accidental or silent baseline replacements, **but is not cryptographic human authentication**: an agent or attacker with direct shell/PTY or full filesystem access on the host is outside the threat boundary of local terminal confirmation.
+- **Declared coverage:** standard local skill folders (`.claude/skills`, `.agents/skills`, `.gemini/skills`, `.gemini/config/skills`, `.gemini/antigravity/skills`, `.cursor/skills`, `.codex/skills`), top-level and rule-directory instruction files (`AGENTS.md`, `CLAUDE.md`, `CLAUDE.local.md`, `GEMINI.md`, `.cursorrules`, `.claude/rules/**`, `.cursor/rules/**`, and user equivalents), MCP configs across Claude Code (including `~/.claude.json` per-project `claude mcp add` entries and `.mcp.json`), Claude Desktop (macOS & Linux), Cursor, VS Code (JSONC), Windsurf, Gemini/Antigravity (`~/.gemini/config/mcp_config.json`, `~/.gemini/antigravity/mcp_config.json`, `settings.json`), Codex (strict structural TOML 1.0 including inline tables, multi-line arrays, and single quotes), Zed (`context_servers`), and `hooks` in Claude/Gemini `settings.json`.
+- **Unreadable folders/files, malformed configs, external symlinks & partial coverage:** inaccessible directories (such as `chmod 000 ~/.claude` or a locked skill folder) and unreadable files propagate to dependent items as `unverifiable` (never misclassified as deleted). For declared MCP config files, syntax errors, non-object JSON roots (`[]`, `null`, primitives), and invalid `mcpServers`/`env`/`headers`/`args` structures are **never** partially parsed or stored raw: they are reported as `unverifiable` (`parse_error`); malformed entries inside `hooks` or non-standard keys outside those checks are not guaranteed to trigger `parse_error`. Symlinks inside a skill pointing outside the skill root are skipped and reported as `unverifiable` (`symlink_escaped`) rather than hashed as regular skill files. Any `unverifiable` item or detected unsupported config file (e.g. `.mcp.yaml` or unrecognized JSON schema) sets coverage to `partial` and prevents `diff` from claiming `"unchanged"` (exit `3` with `--exit-code`).
+- **Project isolation:** each snapshot is bound to a canonical project ID. `diff` refuses cross-project comparisons (including via `--baseline`).
+- **Honesty boundary:** the first snapshot records *"this is how the environment looked at capture time"*, **not** *"this environment is clean or safe"*.
+- **Not included in `0.4.0`:** centralized multi-team administration or remote policy servers.
 
 ## Evidence packages and verifier
 
@@ -308,11 +363,98 @@ Override the data directory with:
 VMCP_DATA_DIR=/tmp/vmcp-demo npx -y verifiable-memory-mcp
 ```
 
+### State Root witness: where it lives and when writes are refused
+
+The witness is kept on the same machine as the databases; it is not an independent authority.
+On Linux it must be stored in a Secret Service keychain. The kernel keyutils store is never used as a substitute.
+
+**Tested platforms:** verified against the real OS keychain on **macOS 27.0.1** (Apple Silicon, Keychain) and
+**Linux (Fedora 45, `oo7-daemon 0.7.0~beta` Secret Service; `gnome-keyring` and `KWallet` have not been tested)**.
+**Windows is not verified** against a real Windows credential store.
+
+Secret Service calls can fail now and then (observed with oo7-daemon 0.7.0 beta), so they are retried. Updating a
+witness means deleting and recreating its item; the new value is first stored in a second `pending-` item, which
+stands in for the witness if the item itself is missing. A read made while another process is writing can report
+`witness_mismatch` for a moment; read again.
+
+**Known limitation.** A write is safe once the previous witness has been removed. A process that dies earlier, after
+the database commit and before that removal, leaves the entry saved and the witness one entry behind. `SIGTERM`, `SIGINT` and
+`SIGHUP` wait for the write in progress to finish; `SIGKILL`, a crash or a power loss do not. In that state:
+
+- writes are refused, and `verify` and `read_verified_snapshot` report the mismatch;
+- `recall` and `export` (also `timeline` and `chain`) return the entries **without any warning**;
+- nothing in their answers says that the history will not be accredited.
+
+`recover` keeps every entry and sets a new reference. From then on all earlier entries are reported as
+`not_accredited`, including those the old witness covered.
+
+**A keychain that stops answering.** Keychain calls have no time limit, so a slow one (a password prompt) is waited
+for. If one never returns, `SIGTERM`, `SIGINT` and `SIGHUP` cannot be served and the process has to be ended with `SIGKILL`,
+which can leave the state above.
+
+**Unreadable recovery list.** If the list of earlier recoveries kept in the keychain cannot be read in full, nothing is
+reported as verified, writes are refused (`witness_unavailable`) and the list is not overwritten. Restore that item
+(`recovery-log-…`, service `verifiable-memory-mcp`), or remove it, which makes the keychain forget those recoveries.
+`recover --unwitnessed` records the choice to go on without a witness.
+
+| Situation | Result |
+|---|---|
+| Keychain answers and the witness matches | verified |
+| Keychain cannot be reached | `witness_unavailable`; reads are unverified, `remember` and `append_if_verified_head` write nothing |
+| Keychain answers, history exists, no witness | `witness_missing`; writes refused (a locked keychain can also look like this) |
+| Witness differs from the database head | `witness_mismatch`; writes refused, the witness is not replaced |
+| New history with a working keychain | the first write creates the witness |
+| `VMCP_SKIP_STATE_ROOT=true`, never-protected history | writes are accepted without a witness (reduced guarantees) |
+| `VMCP_SKIP_STATE_ROOT=true`, previously protected history | `witness_required` until the operator runs `recover --unwitnessed` |
+
+Headless hosts, containers and SSH sessions without a Secret Service cannot write unless that variable is set.
+A history written without a witness will not match an older witness when the keychain returns.
+The protection mark is set by this version; a history protected only by an earlier version and moved to a host
+where its keychain cannot be reached is not recognised as protected.
+
+**Upgrading on Linux:** some Secret Service daemons (observed with oo7-daemon 0.7.0 beta) did not persist
+witness updates made by earlier versions. After a restart such a history reports `witness_mismatch`
+even though nobody altered it, and writes are refused. There is no automatic repair; see recovery below.
+
 ### State Root recovery
 
-If `verify`, `read_verified_snapshot`, or `append_if_verified_head` reports a broken chain or a State Root mismatch, stop writes and preserve both the SQLite database and the OS keychain entry. In particular, do not continue with `remember`: its legacy append path updates the State Root after writing, which can replace a desynchronized witness with the current database head.
+Recovering the ability to write does not recover trust in the past.
 
-VMMCP has no safe automatic witness-recovery or re-anchoring operation. Do not clear the witness or set it to the current database head based only on that database. Recovery requires an independently trusted database-and-witness backup or other external evidence that establishes the intended head. If none exists, preserve the state for manual review; the system cannot determine a trustworthy replacement witness by itself.
+| Situation | What to do |
+|---|---|
+| Keychain locked or unreachable | Restore access and retry. Nothing is replaced. |
+| You have a copy that matches the witness | `verifiable-memory-mcp recover --from <copy.db>` puts it back. The restore is recorded. A witness can be stale: entries set aside may be legitimate. |
+| Witness and history cannot be reconciled | `verifiable-memory-mcp recover` sets a new reference. Earlier entries are reported as `not_accredited` from then on. |
+| You must run without a keychain | `verifiable-memory-mcp recover --unwitnessed` records that choice; then use `VMCP_SKIP_STATE_ROOT=true`. |
+
+`recover` is not an MCP tool. It needs an interactive terminal and a typed word, and has no bypass flag.
+That guards against accidents; it is **not** proof that a human ran it: any program with access to a terminal
+as your user can drive it. Set `VMCP_DATA_DIR` to choose the memory.
+
+Before changing anything it copies the database and the witness value to `<data dir>/recovery/<timestamp>/`.
+The incident is written as an ordinary entry of the hash chain (historical hashes are not recomputed) and its
+hash is also noted in the keychain, so restoring an older database and recovering again reports
+`recovery_records_missing` instead of hiding it. Someone who controls both the files and the keychain can
+still erase everything.
+
+For a recovered memory, `verify`, `recall`, `chain`, `timeline`, `export` and `read_verified_snapshot` report
+three separate properties in `assurance`: `internalIntegrity`, `witnessContinuity` and `historicalContinuity`;
+unaccredited entries are marked `historicalContinuity: "not_accredited"`. `read_verified_snapshot` answers
+`partially_verified`, not `verified`. `chain.valid` covers internal integrity only. `export` uses the format
+`verifiable-memory-recovered-bundle`, which older verifiers reject. Memories that were never recovered answer
+as before.
+
+**Do not go back to 0.3.0 after a recovery.** It knows nothing about trust periods: it reports the recovered
+history as one verified chain, and its `export` produces a plain bundle. It is not a sufficient verifier.
+
+`recover` covers `memory.db` only. `env-snapshots.db` has no recovery command: if its witness and ledger
+disagree, `snapshot` refuses and `diff` reports it.
+
+An interrupted recovery never reads as continuous. If the record was written but the witness was not, run
+`recover` again to complete it. If it stopped before the record was written, the keychain may remember a
+record that is absent, reported as `recovery_records_missing` from then on.
+
+A broken hash chain cannot be given a new reference: restore a copy, or start a new data directory.
 
 ## Source-repository demo flow
 

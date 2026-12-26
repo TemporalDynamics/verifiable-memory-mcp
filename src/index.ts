@@ -275,9 +275,28 @@ function createServer() {
   return server;
 }
 
-// This SDK-owned entry point selects a legacy 2025-era instance for old
-// initialize clients and a modern 2026-07-28 instance for server/discover
-// clients. Both instances register the same eight tool contracts above.
-serveStdio(createServer, {
-  onerror: (error) => console.error("MCP stdio error:", error),
-});
+// A termination signal is delivered through the event loop, and a write (commit
+// plus witness) is synchronous: with a listener installed it finishes first. The
+// signal is then raised again, so the process still ends as signalled. SIGHUP is
+// what a closing terminal sends.
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.once(signal, () => process.kill(process.pid, signal));
+}
+
+// Human terminal subcommands (audit / snapshot / diff / --help / --version)
+// run outside MCP and are deliberately NOT exposed as MCP tools to the agent.
+const cliArgs = process.argv.slice(2);
+if (cliArgs.length > 0) {
+  const { runCli } = await import("./cli/commands.js");
+  const result = await runCli(cliArgs);
+  if (result.stdout) process.stdout.write(result.stdout);
+  if (result.stderr) process.stderr.write(result.stderr);
+  process.exitCode = result.exitCode;
+} else {
+  // This SDK-owned entry point selects a legacy 2025-era instance for old
+  // initialize clients and a modern 2026-07-28 instance for server/discover
+  // clients. Both instances register the same eight tool contracts above.
+  serveStdio(createServer, {
+    onerror: (error) => console.error("MCP stdio error:", error),
+  });
+}

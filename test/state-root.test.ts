@@ -21,6 +21,12 @@ function parse(res: any): any {
 async function loadTools(): Promise<void> {
   vi.resetModules();
   vi.doMock("@napi-rs/keyring", () => ({
+    findCredentials: (service: string) => {
+      if (stateRootReadUnavailable) throw new Error("test keychain read unavailable");
+      return [...credentials.keys()]
+        .filter((key) => key.startsWith(`${service}:`))
+        .map((key) => ({ account: key.slice(service.length + 1), password: credentials.get(key)! }));
+    },
     Entry: class MockEntry {
       constructor(
         private readonly service: string,

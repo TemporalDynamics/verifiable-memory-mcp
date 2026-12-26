@@ -39,6 +39,15 @@ the bundle is shown as internally consistent with historical authenticity
 unestablished. An inconsistent chain or external-hash mismatch is shown as
 altered. Unreadable files or malformed hashes produce a neutral error.
 
+## Recovered memories
+
+A memory that went through `verifiable-memory-mcp recover` is reported as
+"consistent, history not accredited", never as a plain green result. The page
+detects this from the recovery entry in the bundle, and from the
+`verifiable-memory-recovered-bundle` format. Older copies of this page reject
+that format. A plain bundle written by 0.3.0 that omits the recovery entry
+(a partial export) cannot be detected.
+
 ## Usage
 
 - Serve `index.html` over `https://` or `http://localhost` (WebCrypto
