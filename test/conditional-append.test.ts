@@ -48,6 +48,11 @@ function rowCount(): number {
 async function loadModules(): Promise<void> {
   vi.resetModules();
   vi.doMock("@napi-rs/keyring", () => ({
+    findCredentials: (service: string) => {
+      return [...credentials.keys()]
+        .filter((key) => key.startsWith(`${service}:`))
+        .map((key) => ({ account: key.slice(service.length + 1), password: credentials.get(key)! }));
+    },
     Entry: class MockEntry {
       constructor(
         private readonly service: string,
@@ -55,8 +60,8 @@ async function loadModules(): Promise<void> {
       ) {}
 
       setPassword(password: string): void {
-        if (failNextSetPassword) {
-          failNextSetPassword = false;
+        // The throwaway writability probe is not the write under test.
+        if (failNextSetPassword && !this.username.startsWith("probe-")) {
           throw new Error("simulated keychain write failure");
         }
         credentials.set(this.key(), password);
@@ -354,6 +359,7 @@ describe("insertEntryIfVerifiedHead — SQLite/keychain non-atomicity", () => {
     failNextSetPassword = true;
 
     const result = mod.insertEntryIfVerifiedHead({ expectedHead: null, content: "commits despite witness failure" });
+    failNextSetPassword = false;
 
     expect(result.ok).toBe(false);
     if (result.ok) return;
@@ -370,6 +376,7 @@ describe("insertEntryIfVerifiedHead — SQLite/keychain non-atomicity", () => {
   it("a subsequent verified append after committed_but_witness_unconfirmed fails closed (witness_mismatch), never silently re-anchors", () => {
     failNextSetPassword = true;
     const stuck = mod.insertEntryIfVerifiedHead({ expectedHead: null, content: "commits despite witness failure" });
+    failNextSetPassword = false;
     expect(stuck.status).toBe("committed_but_witness_unconfirmed");
 
     // The DB really has the new head now, but the witness (never updated)

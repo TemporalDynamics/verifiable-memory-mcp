@@ -146,6 +146,7 @@
     <p class="verdict" id="verdict" role="status" aria-live="polite"></p>
     <div id="lifecycleArea">
       <p class="badge-row" id="integrityRow" hidden><span class="badge-label" id="t_integrity">Bundle integrity</span> <span class="badge-value" id="integrityValue"></span></p>
+      <p class="badge-row" id="continuityRow" hidden><span class="badge-label" id="t_continuity">Historical continuity</span> <span class="badge-value" id="continuityValue"></span></p>
       <p class="badge-row" id="authenticityRow" hidden><span class="badge-label" id="t_authenticity">Historical authenticity</span> <span class="badge-value" id="authenticityValue"></span></p>
       <p class="badge-row" id="lifecycleRow" hidden><span class="badge-label" id="t_lifecycle">Lifecycle</span> <span class="badge-value" id="lifecycleValue"></span></p>
       <p class="badge-row" id="originRow" hidden><span class="badge-label" id="t_origin">Origin</span> <span class="badge-value" id="originValue"></span></p>
@@ -344,7 +345,8 @@
     }
     if (!parseFailure &&
         (bundle === null || typeof bundle !== "object" ||
-         bundle.format !== "verifiable-memory-bundle" || !Array.isArray(bundle.entries))) {
+         (bundle.format !== "verifiable-memory-bundle" && bundle.format !== "verifiable-memory-recovered-bundle") ||
+         !Array.isArray(bundle.entries))) {
       parseFailure = { check: "format", entryId: null, index: null };
       bundle = null;
     }
@@ -432,8 +434,33 @@
       result.failure = { check: "anchor", entryId: null, index: null };
       return result;
     }
-    result.verdict = "green";
+    applyTrustPeriods(bundle, result);
+    result.verdict = result.historicalContinuity === "no_recovery_detected" ? "green" : "partial";
     return result;
+  }
+
+  // Trust periods (see src/trust.ts). Read from the recovery entries themselves,
+  // so a plain bundle that contains one is caught too; what a bundle declares can
+  // only lower the result, never raise it.
+  function applyTrustPeriods(bundle, result) {
+    const prefix = "vmcp:trust-boundary:v1\n";
+    let from = 0, unwitnessed = false;
+    bundle.entries.forEach((entry, i) => {
+      if (!entry.content.startsWith(prefix)) return;
+      let kind = null;
+      try { kind = JSON.parse(entry.content.slice(prefix.length)).kind; } catch { return; }
+      if (kind === "new-reference" || kind === "unwitnessed") { from = i; unwitnessed = kind === "unwitnessed"; }
+    });
+    if (unwitnessed) from = bundle.entries.length;
+    const declared = bundle.format === "verifiable-memory-recovered-bundle"
+      ? bundle.assurance?.historicalContinuity ?? "contains_unaccredited_period"
+      : null;
+    result.historicalContinuity =
+      declared === "recovery_records_missing" ? declared
+      : from > 0 || unwitnessed || (declared !== null && declared !== "no_unaccredited_period") ? "contains_unaccredited_period"
+      : "no_recovery_detected";
+    result.accreditedFromIndex = from;
+    result.declaredWitnessContinuity = bundle.assurance?.witnessContinuity ?? null;
   }
 
   async function verifyInput(bytes, anchorRaw) {
@@ -518,6 +545,11 @@
       green: "CONSISTENTE INTERNAMENTE",
       red: "ALTERADO",
       chainOk: "La cadena de hashes es consistente.",
+      partial: "CONSISTENTE · HISTORIA NO ACREDITADA",
+      partialNote: "Los hashes son consistentes, pero hubo una recuperación: parte de la historia no está acreditada. El testigo no se puede comprobar fuera del equipo de origen.",
+      continuity: "Continuidad histórica",
+      contains_unaccredited_period: "Contiene un período no acreditado",
+      recovery_records_missing: "Faltan registros de recuperación",
       anchorOk: "Coincide con el ancla externa.",
       anchorNone: "Sin ancla externa: verificación interna solamente.",
       authenticityMatch: "Coincide con el hash externo proporcionado",
@@ -568,6 +600,11 @@
       details: "Technical details",
       idle: "Load an exported .eco to verify it.",
       busy: "Verifying…",
+      partial: "CONSISTENT · HISTORY NOT ACCREDITED",
+      partialNote: "Hashes are consistent, but a recovery happened: part of the history is not accredited. The witness cannot be checked away from the originating machine.",
+      continuity: "Historical continuity",
+      contains_unaccredited_period: "Contains an unaccredited period",
+      recovery_records_missing: "Recovery records are missing",
       integrity: "Internal bundle integrity",
       authenticity: "Historical authenticity",
       lifecycle: "Lifecycle (declared/unauthenticated)",
@@ -684,6 +721,10 @@
     lifecycleRow.hidden = false;
     originRow.hidden = false;
     integrityValue.textContent = integrity;
+    const recovered = r.historicalContinuity && r.historicalContinuity !== "no_recovery_detected";
+    document.getElementById("continuityRow").hidden = !recovered;
+    document.getElementById("t_continuity").textContent = t("continuity");
+    document.getElementById("continuityValue").textContent = recovered ? t(r.historicalContinuity) : "";
     document.getElementById("authenticityValue").textContent = authenticity;
     lifecycleValue.textContent = lifecycle;
     originValue.textContent = origin;
@@ -729,6 +770,12 @@
       verdict.textContent = t("green");
       showBadges(r);
       statusline.textContent = t("chainOk") + " " +
+        (r.anchor === "match" ? t("anchorOk") : t("authenticityUnknown"));
+    } else if (r.verdict === "partial") {
+      circle.className = "circle"; circle.textContent = "!";
+      verdict.className = "verdict"; verdict.textContent = t("partial");
+      showBadges(r);
+      statusline.textContent = t("partialNote") + " " +
         (r.anchor === "match" ? t("anchorOk") : t("authenticityUnknown"));
     } else if (r.verdict === "red") {
       circle.className = "circle red"; circle.textContent = "✕";

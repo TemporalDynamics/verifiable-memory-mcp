@@ -63,7 +63,6 @@ describe("MCP 2026-07-28 stdio compatibility", () => {
       env: {
         ...process.env,
         VMCP_DATA_DIR: tempDir,
-        VMCP_SKIP_STATE_ROOT: "true",
         VMCP_TEST_FAKE_KEYCHAIN_PATH: fakeKeychainPath,
       },
       stderr: "pipe",

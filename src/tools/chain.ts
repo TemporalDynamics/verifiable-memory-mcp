@@ -1,4 +1,4 @@
-import { getChain, entryCount } from "../db.js";
+import { getChain, entryCount, recoveredView, markEntry } from "../db.js";
 import { hashEntry, hashContent, buildEntryCanonical } from "../hashing.js";
 import { ToolResponse, MemoryEntry } from "../types.js";
 
@@ -8,6 +8,7 @@ export function chainData(args: { limit?: number }): ToolResponse {
   const total = entryCount();
 
   const validated = validateChain(entries);
+  const view = recoveredView();
   const isPartial = entries.length < total;
 
   return {
@@ -21,9 +22,12 @@ export function chainData(args: { limit?: number }): ToolResponse {
             totalEntries: total,
             isPartialCheck: isPartial,
             valid: validated.valid,
+            ...(view
+              ? { validScope: "internal_integrity_only", assurance: view.assurance, continuity: view.continuity }
+              : {}),
             totalChecked: validated.checked,
             failedAt: validated.failedAt,
-            entries: entries.map((e) => ({
+            entries: entries.map((e) => markEntry(view, {
               id: e.id,
               createdAt: e.createdAt,
               contentHash: e.contentHash,

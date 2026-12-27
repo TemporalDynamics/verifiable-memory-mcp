@@ -1,5 +1,5 @@
 import Database from "better-sqlite3";
-import { Entry } from "@napi-rs/keyring";
+import { readHashList, WitnessEntry } from "./witness.js";
 import path from "node:path";
 import os from "node:os";
 import { mkdirSync } from "node:fs";
@@ -14,15 +14,16 @@ import {
   VerifiedEntry,
 } from "./types.js";
 import { sha256, hashContent, hashEntry, buildEntryCanonical } from "./hashing.js";
+import { Assurance, BOUNDARY_PREFIX, BoundaryRecord, Continuity, continuityOf, historicalContinuityOf, parseBoundary } from "./trust.js";
 
 const DB_DIR = process.env.VMCP_DATA_DIR ?? path.join(os.homedir(), ".verifiable-memory-mcp");
 const DB_PATH = path.join(DB_DIR, "memory.db");
 const SERVICE_NAME = "verifiable-memory-mcp";
 const ACCOUNT_NAME = `state-root-${sha256(DB_PATH).slice(0, 16)}`;
 const SKIP_STATE_ROOT = "VMCP_SKIP_STATE_ROOT";
+const RECOVERY_LOG_ACCOUNT = `recovery-log-${sha256(DB_PATH).slice(0, 16)}`;
 
 let db: Database.Database;
-let stateRootUnavailable = false;
 const warnedStateRootActions = new Set<string>();
 
 export interface StateRootCheck {
@@ -39,6 +40,10 @@ export interface EntryVerificationSnapshot {
   readonly totalEntries: number;
   readonly chainIntegrity: "verified" | "failed";
   readonly stateRoot: StateRootCheck;
+  readonly sequence: number;
+  readonly continuity: Continuity | null;
+  /** The one keychain reading this verification was made from. */
+  readonly keychain: KeychainView;
 }
 
 export function getDb(): Database.Database {
@@ -71,10 +76,45 @@ function migrate(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_entries_tags ON entries(tags);
     CREATE INDEX IF NOT EXISTS idx_entries_created ON entries(created_epoch);
     CREATE INDEX IF NOT EXISTS idx_entries_content ON entries(content);
+    CREATE TABLE IF NOT EXISTS vmcp_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
   `);
 }
 
-export function insertEntryAtomic(buildEntry: (prevHash: string | null) => MemoryEntry): MemoryEntry {
+/** The append was refused before writing because the witness does not vouch for the current head. */
+export class AppendRefusedError extends Error {
+  constructor(readonly integrityStatus: ConditionalAppendIntegrityStatus) {
+    super(`Append refused: ${integrityStatus}`);
+    this.name = "AppendRefusedError";
+  }
+}
+
+/**
+ * Serializes check -> commit -> witness update across processes. SQLite's own
+ * write lock ends at commit, so without this a second writer can observe a new
+ * head with the old witness and be refused for no reason. The lock is released
+ * by the OS if the process dies.
+ */
+export function withWitnessLock<T>(fn: () => T): T {
+  getDb();
+  const lock = new Database(`${DB_PATH}.witness-lock`);
+  try {
+    lock.pragma("busy_timeout = 15000");
+    lock.exec("BEGIN IMMEDIATE");
+    return fn();
+  } finally {
+    lock.close();
+  }
+}
+
+export function insertEntryAtomic(
+  buildEntry: (prevHash: string | null) => MemoryEntry
+): MemoryEntry & { witnessUnconfirmed?: true } {
+  return withWitnessLock(() => appendUnderWitnessLock(buildEntry));
+}
+
+function appendUnderWitnessLock(
+  buildEntry: (prevHash: string | null) => MemoryEntry
+): MemoryEntry & { witnessUnconfirmed?: true } {
   const database = getDb();
   const insert = database.prepare(`
     INSERT INTO entries (id, created_at, content, tags, content_hash, prev_hash, entry_hash, created_epoch)
@@ -87,7 +127,16 @@ export function insertEntryAtomic(buildEntry: (prevHash: string | null) => Memor
   const run = database.transaction(() => {
     const latestRow = getLatest.get() as Record<string, unknown> | undefined;
     const prevHash = latestRow ? (latestRow.entry_hash as string) : null;
+    // A previously witnessed history is never extended, and its witness never
+    // replaced, unless the witness still vouches for the current head.
+    if (isStateRootSkipped()) {
+      if (lacksConsentToRunUnwitnessed()) throw new AppendRefusedError("witness_required");
+    } else {
+      const failure = verifyWitnessAgainst(prevHash) ?? (prevHash === null ? firstWitnessFailure() : null);
+      if (failure) throw new AppendRefusedError(failure);
+    }
     const entry = buildEntry(prevHash);
+    if (entry.content.startsWith(BOUNDARY_PREFIX)) throw new AppendRefusedError("invalid_content");
     insert.run(
       entry.id,
       entry.createdAt,
@@ -101,9 +150,18 @@ export function insertEntryAtomic(buildEntry: (prevHash: string | null) => Memor
     return entry;
   });
 
-  const entry = run();
-  persistStateRoot(entry.entryHash);
-  return entry;
+  const entry = run.immediate();
+  return persistStateRoot(entry.entryHash) ? entry : { ...entry, witnessUnconfirmed: true };
+}
+
+function firstWitnessFailure(): ConditionalAppendIntegrityStatus | null {
+  try {
+    stateRootEntry().assertWritable();
+    return null;
+  } catch (error) {
+    warnStateRootFailure("write", error);
+    return "witness_unavailable";
+  }
 }
 
 /**
@@ -194,6 +252,14 @@ export function insertEntryIfVerifiedHead(input: {
   readonly content: string;
   readonly tags?: string[];
 }): ConditionalAppendResult {
+  return withWitnessLock(() => appendIfVerifiedHeadUnderLock(input));
+}
+
+function appendIfVerifiedHeadUnderLock(input: {
+  readonly expectedHead: string | null;
+  readonly content: string;
+  readonly tags?: string[];
+}): ConditionalAppendResult {
   const invalid = validateConditionalAppendInput(input.expectedHead, input.content, input.tags);
   if (invalid) {
     return { ok: false, status: "integrity_failure", integrityStatus: invalid, committed: false };
@@ -215,7 +281,8 @@ export function insertEntryIfVerifiedHead(input: {
   const txn = database.transaction((): TxResult => {
     const { headHash: observedHead, entries: verifiedEntries } = verifyChainStructurally(database);
 
-    const witnessFailure = verifyWitnessAgainst(observedHead);
+    const witnessFailure =
+      verifyWitnessAgainst(observedHead) ?? (observedHead === null ? firstWitnessFailure() : null);
     if (witnessFailure) throw new IntegrityFailureSignal(witnessFailure);
 
     if (input.expectedHead !== observedHead) {
@@ -263,7 +330,7 @@ export function insertEntryIfVerifiedHead(input: {
   // externally, never about whether the write itself happened (it did).
   try {
     stateRootEntry().setPassword(txResult.entry.entryHash);
-    stateRootUnavailable = false;
+    markProtected();
   } catch (error) {
     warnStateRootFailure("write", error);
     return {
@@ -332,9 +399,11 @@ export function readVerifiedSnapshot(query?: ReadVerifiedSnapshotQuery): ReadVer
 
   const database = getDb();
 
-  const txn = database.transaction((): ChainVerificationResult => {
+  const txn = database.transaction((): { verification: ChainVerificationResult; keychain: KeychainView } => {
     const verification = verifyChainStructurally(database);
-    const witnessFailure = verifyWitnessAgainst(verification.headHash);
+    // One keychain read serves the witness check and the recovery records below.
+    const keychain = readKeychainView();
+    const witnessFailure = verifyWitnessAgainst(verification.headHash, keychain);
     if (witnessFailure) throw new IntegrityFailureSignal(witnessFailure);
 
     if (query?.expectedSnapshotHead !== undefined) {
@@ -343,12 +412,13 @@ export function readVerifiedSnapshot(query?: ReadVerifiedSnapshotQuery): ReadVer
       }
     }
 
-    return verification;
+    return { verification, keychain };
   });
 
   let verification: ChainVerificationResult;
+  let keychain: KeychainView;
   try {
-    verification = txn.deferred();
+    ({ verification, keychain } = txn.deferred());
   } catch (error) {
     if (error instanceof SnapshotConflictSignal) {
       return {
@@ -368,11 +438,23 @@ export function readVerifiedSnapshot(query?: ReadVerifiedSnapshotQuery): ReadVer
     throw error;
   }
 
-  const allEntries = verification.entries;
+  const continuity = continuityOf(verification.entries, keychain.log.hashes);
+  const allEntries = continuity
+    ? verification.entries.map((e) =>
+        e.sequence < continuity.accreditedFromSequence ? { ...e, historicalContinuity: "not_accredited" as const } : e
+      )
+    : verification.entries;
   const chainLength = allEntries.length;
   const historyId = chainLength > 0 ? allEntries[0].entryHash : null;
   const ledgerPosition = verification.headHash;
   const witnessStatus = ledgerPosition === null ? "empty_chain" : "confirmed";
+  const assurance: Assurance | null = continuity
+    ? {
+        internalIntegrity: "intact",
+        witnessContinuity: ledgerPosition === null ? "empty" : "matches",
+        historicalContinuity: historicalContinuityOf(continuity),
+      }
+    : null;
 
   const effectiveLimit = query?.limit !== undefined && query.limit !== null ? query.limit : 1000;
   const startIndex = query?.afterSequence !== undefined && query.afterSequence !== null ? query.afterSequence + 1 : 0;
@@ -384,14 +466,56 @@ export function readVerifiedSnapshot(query?: ReadVerifiedSnapshotQuery): ReadVer
 
   return {
     ok: true,
-    status: "verified",
+    // A history with an unaccredited period is never reported as plainly "verified".
+    status: assurance && assurance.historicalContinuity !== "no_unaccredited_period" ? "partially_verified" : "verified",
     historyId,
     ledgerPosition,
     entries: pageEntries,
     chainLength,
     nextSequence,
     witnessStatus,
+    ...(continuity ? { continuity, assurance: assurance! } : {}),
   };
+}
+
+export interface RecoveredView {
+  readonly continuity: Continuity;
+  readonly assurance: Assurance;
+  /** Ids of entries the current witness line never accredited. */
+  readonly notAccredited: ReadonlySet<string>;
+}
+
+/** Null for a memory that was never recovered, so ordinary responses keep their shape. */
+export function recoveredView(keychain: KeychainView = readKeychainView()): RecoveredView | null {
+  const database = getDb();
+  const { rows, intact } = database.transaction(() => readChain(database)).deferred();
+  const continuity = continuityOf(
+    rows.map((r) => ({ content: r.content, entryHash: r.entry_hash })),
+    keychain.log.hashes
+  );
+  if (!continuity) return null;
+  const head = rows.length ? rows[rows.length - 1]!.entry_hash : null;
+  let witnessContinuity: Assurance["witnessContinuity"] = "skipped";
+  if (!isStateRootSkipped()) {
+    const failure = verifyWitnessAgainst(head, keychain);
+    witnessContinuity =
+      failure === null
+        ? head === null ? "empty" : "matches"
+        : failure === "witness_missing" ? "missing" : failure === "witness_unavailable" ? "unavailable" : "mismatch";
+  }
+  return {
+    continuity,
+    assurance: {
+      internalIntegrity: intact ? "intact" : "broken",
+      witnessContinuity,
+      historicalContinuity: historicalContinuityOf(continuity),
+    },
+    notAccredited: new Set(rows.slice(0, continuity.accreditedFromSequence).map((r) => r.id)),
+  };
+}
+
+export function markEntry<T extends { id: string }>(view: RecoveredView | null, entry: T) {
+  return view?.notAccredited.has(entry.id) ? { ...entry, historicalContinuity: "not_accredited" as const } : entry;
 }
 
 class ConflictSignal extends Error {
@@ -445,7 +569,7 @@ function validateConditionalAppendInput(expectedHead: unknown, content: unknown,
   if (expectedHead !== null && (typeof expectedHead !== "string" || !SHA256_HEX.test(expectedHead))) {
     return "invalid_expected_head";
   }
-  if (typeof content !== "string" || content.length === 0) return "invalid_content";
+  if (typeof content !== "string" || content.length === 0 || content.startsWith(BOUNDARY_PREFIX)) return "invalid_content";
   if (tags !== undefined) {
     if (!Array.isArray(tags) || !tags.every((t) => typeof t === "string")) return "invalid_tags";
   }
@@ -516,15 +640,23 @@ function verifyChainStructurally(database: Database.Database): ChainVerification
  * NEVER treated as success — an unreadable keychain blocks exactly like a
  * mismatched one.
  */
-function verifyWitnessAgainst(observedHead: string | null): ConditionalAppendIntegrityStatus | null {
-  let keychainRoot: string | null;
-  try {
-    keychainRoot = stateRootEntry().getPassword();
-  } catch (error) {
-    warnStateRootFailure("read", error);
+function verifyWitnessAgainst(
+  observedHead: string | null,
+  view: KeychainView = readKeychainView()
+): ConditionalAppendIntegrityStatus | null {
+  if (!view.witness.ok) {
+    warnStateRootFailure("read", view.witness.error);
     return "witness_unavailable";
   }
 
+  const failure = witnessFailureAgainst(view.witness.value, observedHead);
+  return failure ?? (recoveryLogUnreadable(view.log) ? "witness_unavailable" : null);
+}
+
+function witnessFailureAgainst(
+  keychainRoot: string | null,
+  observedHead: string | null
+): ConditionalAppendIntegrityStatus | null {
   if (observedHead === null) {
     // An empty chain with a witness already present is itself suspicious —
     // it implies entries existed and were removed (this codebase never
@@ -536,7 +668,7 @@ function verifyWitnessAgainst(observedHead: string | null): ConditionalAppendInt
   return null;
 }
 
-export function verifyStateRoot(): StateRootCheck {
+export function verifyStateRoot(view?: KeychainView): StateRootCheck {
   const latest = getLatestEntry();
   const dbRoot = latest?.entryHash ?? null;
 
@@ -551,7 +683,18 @@ export function verifyStateRoot(): StateRootCheck {
     };
   }
 
+  const keychain = view ?? readKeychainView();
+  const unreadableLog: StateRootCheck = {
+    stateRootVerified: false,
+    status: "unavailable",
+    dbRoot,
+    keychainRoot: null,
+    accountName: ACCOUNT_NAME,
+    message: "The list of recoveries in the OS keychain cannot be read; reads are unverified and appends are refused",
+  };
+
   if (!dbRoot) {
+    if (recoveryLogUnreadable(keychain.log)) return unreadableLog;
     return {
       stateRootVerified: true,
       status: "empty",
@@ -562,32 +705,18 @@ export function verifyStateRoot(): StateRootCheck {
     };
   }
 
-  if (stateRootUnavailable) {
+  if (!keychain.witness.ok) {
+    warnStateRootFailure("read", keychain.witness.error);
     return {
       stateRootVerified: false,
       status: "unavailable",
       dbRoot,
       keychainRoot: null,
       accountName: ACCOUNT_NAME,
-      message: "OS keychain is unavailable; continuing without blocking MCP",
+      message: "OS keychain is unavailable; reads continue unverified and appends are refused",
     };
   }
-
-  let keychainRoot: string | null;
-  try {
-    keychainRoot = stateRootEntry().getPassword();
-    stateRootUnavailable = false;
-  } catch (error) {
-    warnStateRootFailure("read", error);
-    return {
-      stateRootVerified: false,
-      status: "unavailable",
-      dbRoot,
-      keychainRoot: null,
-      accountName: ACCOUNT_NAME,
-      message: "OS keychain is unavailable; continuing without blocking MCP",
-    };
-  }
+  const keychainRoot = keychain.witness.value;
 
   if (!keychainRoot) {
     return {
@@ -596,7 +725,7 @@ export function verifyStateRoot(): StateRootCheck {
       dbRoot,
       keychainRoot: null,
       accountName: ACCOUNT_NAME,
-      message: "INTEGRITY ERROR: DB has entries but no State Root exists in OS keychain",
+      message: "INTEGRITY ERROR: DB has entries but the OS keychain returned no State Root (missing, or keychain locked)",
     };
   }
 
@@ -611,6 +740,8 @@ export function verifyStateRoot(): StateRootCheck {
     };
   }
 
+  if (recoveryLogUnreadable(keychain.log)) return unreadableLog;
+
   return {
     stateRootVerified: true,
     status: "verified",
@@ -620,19 +751,184 @@ export function verifyStateRoot(): StateRootCheck {
   };
 }
 
-function persistStateRoot(entryHash: string): void {
-  if (isStateRootSkipped()) return;
+function persistStateRoot(entryHash: string): boolean {
+  if (isStateRootSkipped()) return true;
 
   try {
     stateRootEntry().setPassword(entryHash);
-    stateRootUnavailable = false;
+    markProtected();
+    return true;
   } catch (error) {
     warnStateRootFailure("write", error);
+    return false;
   }
 }
 
-function stateRootEntry(): Entry {
-  return new Entry(SERVICE_NAME, ACCOUNT_NAME);
+export function stateRootEntry(): WitnessEntry {
+  return new WitnessEntry(SERVICE_NAME, ACCOUNT_NAME);
+}
+
+export function dbPath(): string {
+  return DB_PATH;
+}
+
+export interface ChainRow {
+  id: string;
+  created_at: string;
+  content: string;
+  tags: string;
+  content_hash: string;
+  prev_hash: string | null;
+  entry_hash: string;
+  created_epoch: number;
+}
+
+/** Every stored row in chain order, and whether the chain verifies. Never writes. */
+export function readChain(database: Database.Database): { rows: ChainRow[]; intact: boolean } {
+  const rows = database.prepare("SELECT * FROM entries ORDER BY rowid ASC").all() as ChainRow[];
+  try {
+    verifyChainStructurally(database);
+    return { rows, intact: true };
+  } catch (error) {
+    if (!(error instanceof IntegrityFailureSignal)) throw error;
+    return { rows, intact: false };
+  }
+}
+
+/** Recovery entry hashes remembered outside the database. Best effort: empty when unreadable. */
+function recoveryLog(): { hashes: string[]; complete: boolean } {
+  return readHashList(new WitnessEntry(SERVICE_NAME, RECOVERY_LOG_ACCOUNT));
+}
+
+export function knownRecoveries(): string[] {
+  return recoveryLog().hashes;
+}
+
+/**
+ * Everything one verification takes from the OS keychain, read once. A check
+ * that needs the witness or the list of recoveries more than once must use this
+ * same view each time: two reads of one item can disagree (one fails or comes
+ * back different), and a result built from both could read as verified when
+ * neither complete reading would.
+ */
+export interface KeychainView {
+  readonly witness: { readonly ok: true; readonly value: string | null } | { readonly ok: false; readonly error: unknown };
+  readonly log: { readonly hashes: string[]; readonly complete: boolean };
+}
+
+export function readKeychainView(): KeychainView {
+  let witness: KeychainView["witness"];
+  try {
+    witness = { ok: true, value: stateRootEntry().resolve() };
+  } catch (error) {
+    witness = { ok: false, error };
+  }
+  return { witness, log: recoveryLog() };
+}
+
+/**
+ * True when the keychain list of recoveries cannot be read in full and what was
+ * read does not already show a missing record. Nothing may then be called
+ * verified: the history could be one from before a recovery.
+ */
+export function recoveryLogUnreadable(log: KeychainView["log"] = recoveryLog()): boolean {
+  if (log.complete) return false;
+  const rows = readChain(getDb()).rows.map((r) => ({ content: r.content, entryHash: r.entry_hash }));
+  return !continuityOf(rows, log.hashes)?.missingRecoveryRecords.length;
+}
+
+function markProtected(): void {
+  try {
+    getDb().prepare("INSERT OR IGNORE INTO vmcp_meta (key, value) VALUES ('protected', '1')").run();
+  } catch {
+    // The witness itself remains the primary evidence.
+  }
+}
+
+/**
+ * VMCP_SKIP_STATE_ROOT must not move a protected memory to the unwitnessed
+ * regime by itself: that needs `recover --unwitnessed`, which leaves a record.
+ * A memory is protected if it was ever witnessed by this version, or the
+ * keychain still holds a witness for it.
+ */
+function lacksConsentToRunUnwitnessed(): boolean {
+  const boundaries = readChain(getDb()).rows.map((r) => parseBoundary(r.content)).filter((b) => b !== null);
+  if (boundaries.length && boundaries[boundaries.length - 1]!.kind === "unwitnessed") return false;
+  if (getDb().prepare("SELECT 1 FROM vmcp_meta WHERE key = 'protected'").get()) return true;
+  try {
+    return stateRootEntry().resolve() !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Only for recovery.ts. Writes the witness for a recovery already recorded in the chain. */
+export function witnessRecoveryUnderWitnessLock(entryHash: string): boolean {
+  try {
+    stateRootEntry().setPassword(entryHash);
+    markProtected();
+    return true;
+  } catch (error) {
+    warnStateRootFailure("write", error);
+    return false;
+  }
+}
+
+export function noteRecovery(hashes: readonly string[]): boolean {
+  try {
+    const log = new WitnessEntry(SERVICE_NAME, RECOVERY_LOG_ACCOUNT);
+    // Never overwrite a list that could not be read in full.
+    const known = readHashList(log);
+    if (!known.complete) return false;
+    log.setPassword(JSON.stringify([...new Set([...known.hashes, ...hashes])]));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Only for recovery.ts, which holds the witness lock and has the operator's confirmation.
+ *
+ * Order matters for interruptions: the keychain note goes first, then the record
+ * (in the same transaction as any restored rows), then the witness. Stopping
+ * anywhere leaves either nothing changed, a remembered-but-absent record, or a
+ * record the witness does not yet vouch for. None of those reads as continuous.
+ */
+export function appendBoundaryUnderWitnessLock(
+  record: BoundaryRecord,
+  updateWitness: boolean,
+  replaceWith?: readonly ChainRow[]
+): { entryHash: string; witnessed: boolean; logged: boolean } {
+  const database = getDb();
+  const content = BOUNDARY_PREFIX + JSON.stringify(record);
+  const prevHash = replaceWith ? (replaceWith.at(-1)?.entry_hash ?? null) : (getLatestEntry()?.entryHash ?? null);
+  const createdAt = record.at;
+  const contentHash = hashContent(content);
+  const entryHash = hashEntry(buildEntryCanonical(contentHash, prevHash, createdAt));
+
+  const logged = noteRecovery([...record.priorRecoveries, entryHash]);
+  // With a witness in play the keychain must be able to remember the recovery too.
+  if (!logged && updateWitness) throw new Error("the keychain cannot record the recovery; nothing was changed");
+
+  const insert = database.prepare(
+    `INSERT INTO entries (id, created_at, content, tags, content_hash, prev_hash, entry_hash, created_epoch)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+  );
+  database
+    .transaction(() => {
+      if (replaceWith) {
+        database.prepare("DELETE FROM entries").run();
+        for (const r of replaceWith) {
+          insert.run(r.id, r.created_at, r.content, r.tags, r.content_hash, r.prev_hash, r.entry_hash, r.created_epoch);
+        }
+      }
+      insert.run(`mem_${randomUUID().slice(0, 8)}`, createdAt, content, '["vmcp:recovery"]', contentHash, prevHash, entryHash, new Date(createdAt).getTime());
+    })
+    .immediate();
+
+  const witnessed = updateWitness ? witnessRecoveryUnderWitnessLock(entryHash) : true;
+  return { entryHash, witnessed, logged };
 }
 
 function isStateRootSkipped(): boolean {
@@ -640,12 +936,12 @@ function isStateRootSkipped(): boolean {
 }
 
 function warnStateRootFailure(action: "read" | "write", error: unknown): void {
-  stateRootUnavailable = true;
   if (warnedStateRootActions.has(action)) return;
   warnedStateRootActions.add(action);
   console.warn(
     `[verifiable-memory-mcp] State Root ${action} failed (${formatError(error)}). ` +
-      `Continuing without blocking MCP. Set ${SKIP_STATE_ROOT}=true to silence this warning.`
+      `Appends are refused while the witness cannot be checked. ` +
+      `${SKIP_STATE_ROOT}=true runs without a witness (reduced guarantees).`
   );
 }
 
@@ -681,11 +977,16 @@ export function inspectEntryForVerification(id: string): EntryVerificationSnapsh
       chainIntegrity = "failed";
     }
 
+    const chain = readChain(database).rows;
+    const keychain = readKeychainView();
     return {
+      sequence: chain.findIndex((r) => r.id === id),
+      continuity: continuityOf(chain.map((r) => ({ content: r.content, entryHash: r.entry_hash })), keychain.log.hashes),
       entry: rowToEntry(row),
       totalEntries: entryCount(),
       chainIntegrity,
-      stateRoot: verifyStateRoot(),
+      stateRoot: verifyStateRoot(keychain),
+      keychain,
     };
   }).deferred();
 }

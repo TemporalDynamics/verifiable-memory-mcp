@@ -35,6 +35,11 @@ function sha256(s: string): string {
 async function loadModules(): Promise<void> {
   vi.resetModules();
   vi.doMock("@napi-rs/keyring", () => ({
+    findCredentials: (service: string) => {
+      return [...credentials.keys()]
+        .filter((key) => key.startsWith(`${service}:`))
+        .map((key) => ({ account: key.slice(service.length + 1), password: credentials.get(key)! }));
+    },
     Entry: class MockEntry {
       constructor(
         private readonly service: string,
@@ -42,8 +47,8 @@ async function loadModules(): Promise<void> {
       ) {}
 
       setPassword(password: string): void {
-        if (failNextSetPassword) {
-          failNextSetPassword = false;
+        // The throwaway writability probe is not the write under test.
+        if (failNextSetPassword && !this.username.startsWith("probe-")) {
           throw new Error("simulated keychain write failure");
         }
         credentials.set(this.key(), password);
@@ -297,6 +302,7 @@ describe("readVerifiedSnapshot + append_if_verified_head — intended usage patt
   it("13. a snapshot read while stuck in the SQLite-commit-to-witness window fails closed", () => {
     failNextSetPassword = true;
     const stuck = mod.insertEntryIfVerifiedHead({ expectedHead: null, content: "commits despite witness failure" });
+    failNextSetPassword = false;
     expect(stuck.status).toBe("committed_but_witness_unconfirmed");
 
     // DB really has the new entry; the witness was never updated — a
