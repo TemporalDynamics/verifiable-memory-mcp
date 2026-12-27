@@ -28,3 +28,46 @@ jobs:
 
       - name: Run test suite
         run: npm test
+
+      - name: Clean npm 12 .tgz install smoke test
+        run: |
+          set -euo pipefail
+          WORK="$(mktemp -d)"
+          PACK_DIR="$WORK/pack"
+          APP_DIR="$WORK/app"
+          CACHE_DIR="$WORK/npm-cache"
+          NPX_CACHE="$WORK/npx-cache"
+          DATA_DIR="$WORK/data"
+          mkdir -p "$PACK_DIR" "$APP_DIR" "$CACHE_DIR" "$NPX_CACHE" "$DATA_DIR"
+          npm pack --pack-destination "$PACK_DIR"
+          TGZ="$(ls "$PACK_DIR"/verifiable-memory-mcp-*.tgz)"
+          npx --yes --cache "$NPX_CACHE" npm@12 --version
+          (
+            cd "$APP_DIR"
+            npx --yes --cache "$NPX_CACHE" npm@12 init -y >/dev/null
+            npx --yes --cache "$NPX_CACHE" npm@12 install --cache "$CACHE_DIR" "$TGZ"
+          )
+          VMCP_DATA_DIR="$DATA_DIR" VMCP_SKIP_STATE_ROOT=true node -e '
+            const { spawn } = require("node:child_process");
+            const path = require("node:path");
+            const bin = path.join(process.argv[1], "node_modules", ".bin", "verifiable-memory-mcp");
+            const child = spawn(bin, [], { stdio: ["pipe", "pipe", "inherit"] });
+            const send = (msg) => child.stdin.write(JSON.stringify({ jsonrpc: "2.0", ...msg }) + "\n");
+            let out = "";
+            child.stdout.on("data", (chunk) => {
+              out += chunk.toString("utf8");
+              if (out.includes("\"id\":2")) child.stdin.end();
+            });
+            send({ id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "ci-npm12", version: "1" } } });
+            send({ method: "notifications/initialized" });
+            send({ id: 2, method: "tools/call", params: { name: "remember", arguments: { content: "npm 12 clean install note" } } });
+            child.on("close", (code) => {
+              const line = out.split("\n").find((l) => l.includes("\"id\":2"));
+              if (!line) { console.error("Missing tool response"); process.exit(1); }
+              const resp = JSON.parse(JSON.parse(line).result.content[0].text);
+              if (resp.status !== "remembered") { console.error("Unexpected remember result:", resp); process.exit(1); }
+              console.log("npm 12 clean install remember OK:", resp.id);
+              process.exit(code || 0);
+            });
+          ' "$APP_DIR"
+          rm -rf "$WORK"
