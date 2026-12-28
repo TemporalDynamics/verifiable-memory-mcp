@@ -525,8 +525,7 @@
 
     <div class="waitlist" id="waitlist">
       <h3>Join the waitlist</h3>
-      <!-- Set data-endpoint to the URL that stores sign-ups. While it is empty, nothing is sent. -->
-      <form id="waitlist-form" data-endpoint="" novalidate>
+      <form id="waitlist-form" data-endpoint="/api/waitlist" novalidate>
         <fieldset>
           <legend>Which plan?</legend>
           <div class="choices">
@@ -892,10 +891,6 @@ npm run demo:verifier</code></pre>
         return;
       }
       var endpoint = form.getAttribute('data-endpoint');
-      if (!endpoint) {
-        say('The waitlist is not open yet, so your email was not saved.', 'bad');
-        return;
-      }
       send.disabled = true;
       say('Sending…', '');
       fetch(endpoint, {
@@ -903,6 +898,10 @@ npm run demo:verifier</code></pre>
         headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
         body: JSON.stringify(Object.fromEntries(new FormData(form)))
       }).then(function (res) {
+        if (res.status === 503) {
+          say('The waitlist is not open yet, so your email was not saved.', 'bad');
+          return;
+        }
         if (!res.ok) throw new Error(res.status);
         form.reset();
         say("You're on the list. We'll write when it's ready.", 'ok');
