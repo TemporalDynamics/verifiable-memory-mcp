@@ -326,6 +326,34 @@
     .workflow-grid { grid-template-columns: 1fr; }
     .core-card { padding: 1.1rem; }
   }
+  .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
+  .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem; }
+  .plan.now { border: 2px solid var(--accent); }
+  .plan h3 { margin: 0; font-size: 1.35rem; letter-spacing: -.01em; }
+  .plan .when { margin: .1rem 0 .9rem; font-size: .88rem; color: var(--muted); font-weight: 600; }
+  .plan.now .when { color: var(--accent); }
+  .plan .for { margin: 0 0 .9rem; }
+  .plan ul { margin: 0 0 1.3rem; padding-left: 1.1rem; font-size: .92rem; color: var(--muted); display: grid; gap: .4rem; }
+  .plan .btn { margin-top: auto; justify-content: center; cursor: pointer; font-family: inherit; background: transparent; }
+  .plan .btn.primary { background: var(--ink); border: 0; }
+  .waitlist { margin-top: 1.4rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.4rem; scroll-margin-top: 1rem; }
+  .waitlist h3 { margin: 0 0 1rem; font-size: 1.2rem; }
+  .waitlist form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
+  .waitlist label, .waitlist legend { display: block; font-size: .9rem; font-weight: 600; margin-bottom: .35rem; padding: 0; }
+  .waitlist input[type=email], .waitlist input[type=text] { width: 100%; min-height: 46px; padding: .6rem .8rem; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--idle); border-radius: 10px; }
+  .waitlist input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+  .waitlist fieldset, .waitlist .full { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; }
+  .waitlist .choices { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; }
+  .waitlist .choices label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin: 0; font-weight: 400; font-size: 1rem; cursor: pointer; }
+  .waitlist .choices input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
+  .waitlist .btn { border: 0; cursor: pointer; font-family: inherit; }
+  .waitlist .privacy { font-size: .86rem; color: var(--muted); margin: .8rem 0 0; }
+  .waitlist .status { margin: .8rem 0 0; font-weight: 600; }
+  .waitlist .status:empty { display: none; }
+  .waitlist .status.bad { color: var(--red); }
+  .waitlist .status.ok { color: var(--green); }
+  .waitlist .trap { position: absolute; left: -9999px; }
+  @media (max-width: 780px) { .plans, .waitlist form { grid-template-columns: minmax(0, 1fr); } }
   .video-cta { margin-top: .7rem; font-size: .92rem; }
   footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: .82rem; }
   footer .links { display: flex; flex-wrap: wrap; gap: 1.1rem; margin-bottom: .9rem; }
@@ -343,6 +371,7 @@
       <a href="#paths">Try it</a>
       <a href="./sandbox/index.html">Sandbox</a>
       <a href="#local">Local install</a>
+      <a href="#plans">Plans</a>
       <a href="#eco">Evidence</a>
       <a href="#ecosystem">Ecosystem</a>
       <a href="https://github.com/TemporalDynamics/verifiable-memory-mcp">GitHub</a>
@@ -365,7 +394,7 @@
       <a class="btn ghost" href="#local">Install and run locally</a>
     </div>
 
-    <p class="meta"><strong>v0.3.0 published on npm</strong> · 8 MCP tools · dual protocol v1 + 2026-07-28 · local-first SQLite</p>
+    <p class="meta"><strong>v0.4.0 published on npm</strong> · 8 MCP tools · dual protocol v1 + 2026-07-28 · local-first SQLite</p>
     <p class="meta">85 core test suite checks and 21 verifier acceptance checks passing · Node.js 22+</p>
   </header>
 
@@ -448,6 +477,81 @@
     </div>
   </section>
 
+  <section id="plans">
+    <h2>Do you know what changed in your agent since yesterday?</h2>
+    <p class="section-lead">
+      Verifiable Memory keeps your agent's memory on your computer and shows you when something changed.
+      The free version works today. We are building the rest, and the waitlist helps us decide what comes first.
+    </p>
+
+    <div class="plans">
+      <div class="plan now">
+        <h3>Free</h3>
+        <p class="when">Available today</p>
+        <p class="for">For anyone whose agent supports MCP.</p>
+        <ul>
+          <li>Memory that stays on your computer</li>
+          <li>A check that shows if a saved memory was altered</li>
+          <li>Compare your agent's skills, instructions and MCP settings with an earlier snapshot</li>
+          <li>Open source, MIT license</li>
+        </ul>
+        <a class="btn primary" href="#local">Install it free</a>
+      </div>
+
+      <div class="plan">
+        <h3>Pro</h3>
+        <p class="when">Coming soon</p>
+        <p class="for">For one person who would rather not open a terminal.</p>
+        <ul>
+          <li>Approve or correct what your agent wants to reply</li>
+          <li>See what it learned from you, and archive what you don't want</li>
+          <li>A simple question when something changes: was this you?</li>
+        </ul>
+        <a class="btn ghost" href="#waitlist" data-plan="pro">Join the Pro waitlist</a>
+      </div>
+
+      <div class="plan">
+        <h3>Business</h3>
+        <p class="when">Coming soon</p>
+        <p class="for">For teams that answer for what their agents do.</p>
+        <ul>
+          <li>Decide what each agent may do without asking</li>
+          <li>Several people, with shared rules</li>
+          <li>Reports you can hand to an auditor</li>
+        </ul>
+        <a class="btn ghost" href="#waitlist" data-plan="business">Join the Business waitlist</a>
+      </div>
+    </div>
+
+    <div class="waitlist" id="waitlist">
+      <h3>Join the waitlist</h3>
+      <!-- Set data-endpoint to the URL that stores sign-ups. While it is empty, nothing is sent. -->
+      <form id="waitlist-form" data-endpoint="" novalidate>
+        <fieldset>
+          <legend>Which plan?</legend>
+          <div class="choices">
+            <label><input type="radio" name="plan" id="plan-pro" value="pro" checked> Pro</label>
+            <label><input type="radio" name="plan" id="plan-business" value="business"> Business</label>
+          </div>
+        </fieldset>
+        <div>
+          <label for="wl-email">Email</label>
+          <input type="email" id="wl-email" name="email" autocomplete="email" required aria-describedby="wl-status">
+        </div>
+        <div>
+          <label for="wl-use">What do you use your agent for? (optional)</label>
+          <input type="text" id="wl-use" name="use" maxlength="300">
+        </div>
+        <div class="trap" aria-hidden="true"><label for="wl-site">Leave this empty</label><input type="text" id="wl-site" name="website" tabindex="-1" autocomplete="off"></div>
+        <div class="full">
+          <button class="btn primary" type="submit" id="wl-send">Join the waitlist</button>
+          <p class="status" id="wl-status" role="status"></p>
+          <p class="privacy">We use your email only to tell you when the plan is ready. To have it deleted, write to support@temporaldynamics.com.</p>
+        </div>
+      </form>
+    </div>
+  </section>
+
   <section id="local">
     <p class="kicker">Installation & Reproduction</p>
     <h2>Choose how you want to run verifiable memory.</h2>
@@ -462,7 +566,7 @@
         <h3>Connect to an agent client</h3>
         <p>
           The npm package distributes the compiled MCP server (from <code>dist/</code>) communicating over stdio JSON-RPC.
-          Commands below install <strong>v0.3.0 published on npm</strong> (8 MCP tools, dual protocol v1 + 2026-07-28, Node 22+).
+          Commands below install <strong>v0.4.0 published on npm</strong> (8 MCP tools, dual protocol v1 + 2026-07-28, Node 22+).
         </p>
 
         <div class="snippet-group">
@@ -686,6 +790,7 @@ npm run demo:verifier</code></pre>
       <a href="https://www.npmjs.com/package/verifiable-memory-mcp">npm</a>
       <a href="./verifier/index.html">Verifier demo</a>
       <a href="#sandbox">How it works</a>
+      <a href="#plans">Plans</a>
     </div>
     <p class="fine">
       verifiable-memory-mcp · MIT · a public, deployable implementation of verifiable agent memory.<br>
@@ -760,6 +865,50 @@ npm run demo:verifier</code></pre>
         e.preventDefault();
         handleCopy(btn, targetId);
       }
+    });
+  })();
+</script>
+<script>
+  (function () {
+    var form = document.getElementById('waitlist-form');
+    var email = document.getElementById('wl-email');
+    var status = document.getElementById('wl-status');
+    var send = document.getElementById('wl-send');
+
+    function say(text, kind) { status.textContent = text; status.className = 'status ' + kind; }
+
+    document.querySelectorAll('[data-plan]').forEach(function (link) {
+      link.addEventListener('click', function () {
+        document.getElementById('plan-' + link.getAttribute('data-plan')).checked = true;
+        setTimeout(function () { email.focus({ preventScroll: true }); }, 50);
+      });
+    });
+
+    form.addEventListener('submit', function (e) {
+      e.preventDefault();
+      if (!email.value.trim() || !email.checkValidity()) {
+        say('Enter an email address like name@example.com.', 'bad');
+        email.focus();
+        return;
+      }
+      var endpoint = form.getAttribute('data-endpoint');
+      if (!endpoint) {
+        say('The waitlist is not open yet, so your email was not saved.', 'bad');
+        return;
+      }
+      send.disabled = true;
+      say('Sending…', '');
+      fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+        body: JSON.stringify(Object.fromEntries(new FormData(form)))
+      }).then(function (res) {
+        if (!res.ok) throw new Error(res.status);
+        form.reset();
+        say("You're on the list. We'll write when it's ready.", 'ok');
+      }).catch(function () {
+        say('Your email was not saved. Check your connection and try again.', 'bad');
+      }).then(function () { send.disabled = false; });
     });
   })();
 </script>
