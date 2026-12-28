@@ -902,6 +902,10 @@ npm run demo:verifier</code></pre>
           say('The waitlist is not open yet, so your email was not saved.', 'bad');
           return;
         }
+        if (res.status === 429) {
+          say('Too many people are joining right now, so your email was not saved. Try again in an hour.', 'bad');
+          return;
+        }
         if (!res.ok) throw new Error(res.status);
         form.reset();
         say("You're on the list. We'll write when it's ready.", 'ok');

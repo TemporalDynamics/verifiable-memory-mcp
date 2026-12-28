@@ -39,6 +39,8 @@ export default async function handler(req, res) {
     });
     // 409: this email already joined this plan, which is what the person wanted.
     if (stored.ok || stored.status === 409) return res.status(200).json({ ok: true });
+    // The table takes a limited number of sign-ups per hour (site/waitlist.sql).
+    if (stored.status === 429) return res.status(429).json({ error: 'too_many' });
     console.error('waitlist: storage answered', stored.status);
   } catch (err) {
     console.error('waitlist: storage unreachable', err.name);
