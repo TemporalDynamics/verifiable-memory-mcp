@@ -276,7 +276,10 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
     // Rule 3: immediate next check -> unchanged, exit 0, NEVER "estás seguro"
     const second = runCliSubprocess(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]);
     expect(second.status).toBe(0);
-    expect(second.stdout.trim()).toBe("Sin cambios en lo que pude revisar");
+    expect(second.stdout).toContain("Sin cambios en lo que pude revisar");
+    expect(second.stdout).toContain(
+      "Ojo: no miro los valores de argumentos ni de variables de entorno de MCP, ni los argumentos de hooks."
+    );
     expect(second.stdout.toLowerCase()).not.toContain("estás seguro");
     expect(second.stdout.toLowerCase()).not.toContain("estas seguro");
   });
@@ -303,7 +306,7 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
     // Next check: exact same change does NOT reappear -> exit 0
     const after = runCliSubprocess(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]);
     expect(after.status).toBe(0);
-    expect(after.stdout.trim()).toBe("Sin cambios en lo que pude revisar");
+    expect(after.stdout).toContain("Sin cambios en lo que pude revisar");
 
     // Previous snapshot preserved (2 snapshots in ledger)
     const ledger = runCliSubprocess(["audit", "--json", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]);
@@ -481,7 +484,7 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
 
     const after = runCliSubprocess(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]);
     expect(after.status).toBe(0);
-    expect(after.stdout.trim()).toBe("Sin cambios en lo que pude revisar");
+    expect(after.stdout).toContain("Sin cambios en lo que pude revisar");
   });
 
   it("Rule 4: no changes, but missing witness OR unreadable file -> reports incomplete and exits 3", () => {
@@ -632,7 +635,10 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
       extraEnv: { LC_ALL: "en_US.UTF-8" },
     });
     expect(enClean.status).toBe(0);
-    expect(enClean.stdout.trim()).toBe("No changes in what I could check");
+    expect(enClean.stdout).toContain("No changes in what I could check");
+    expect(enClean.stdout).toContain(
+      "Note: I do not inspect MCP argument values, MCP environment variable values, or hook arguments."
+    );
 
     writeFile(join(projectDir, "AGENTS.md"), "# English change\n");
     const enChange = runCheckInRealPty(

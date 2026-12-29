@@ -414,6 +414,23 @@ function formatUnreadableHint(count: number, lang: CheckLang): string {
   return `Could not check ${noun}. See all: --details`;
 }
 
+function formatMcpHookScopeNotice(lang: CheckLang): string {
+  return lang === "es"
+    ? "Ojo: no miro los valores de argumentos ni de variables de entorno de MCP, ni los argumentos de hooks."
+    : "Note: I do not inspect MCP argument values, MCP environment variable values, or hook arguments.";
+}
+
+function hasReviewedMcpOrHooks(report: EnvAuditReport, diff: EnvDiffReport | null): boolean {
+  if (report.mcpServers.length > 0 || report.hooks.length > 0) return true;
+  if (!diff) return false;
+  return (
+    diff.mcpServers.removed.length > 0 ||
+    diff.mcpServers.unverifiable.length > 0 ||
+    diff.hooks.removed.length > 0 ||
+    diff.hooks.unverifiable.length > 0
+  );
+}
+
 function formatFirstTimeCounts(report: EnvAuditReport, lang: CheckLang): string[] {
   const total =
     report.skills.length + report.rules.length + report.mcpServers.length + report.hooks.length;
@@ -707,6 +724,9 @@ export async function runCheck(
     if (unreadableCount > 0) {
       lines.push(formatUnreadableHint(unreadableCount, lang));
     }
+    if (hasReviewedMcpOrHooks(report, null)) {
+      lines.push(formatMcpHookScopeNotice(lang));
+    }
     if (options.details) {
       lines.push(...formatDetailsBlock(report, ledger, null, lang));
     }
@@ -844,6 +864,9 @@ export async function runCheck(
       if (unreadableCount > 0) {
         lines.push(formatUnreadableHint(unreadableCount, lang));
       }
+      if (hasReviewedMcpOrHooks(report, diff)) {
+        lines.push(formatMcpHookScopeNotice(lang));
+      }
       if (options.details) {
         lines.push(...formatDetailsBlock(report, ledger, [], lang));
       }
@@ -891,6 +914,9 @@ export async function runCheck(
       const lines = [
         lang === "es" ? "Sin cambios en lo que pude revisar" : "No changes in what I could check",
       ];
+      if (hasReviewedMcpOrHooks(report, diff)) {
+        lines.push(formatMcpHookScopeNotice(lang));
+      }
       if (options.details) {
         lines.push(...formatDetailsBlock(report, ledger, [], lang));
       }
@@ -914,6 +940,9 @@ export async function runCheck(
           ? "  - Algunos elementos no pudieron comprobarse. Ver todo: --details"
           : "  - Some items could not be verified. See all: --details"
       );
+    }
+    if (hasReviewedMcpOrHooks(report, diff)) {
+      lines.push(formatMcpHookScopeNotice(lang));
     }
     if (options.details) {
       lines.push(...formatDetailsBlock(report, ledger, [], lang));
@@ -953,6 +982,9 @@ export async function runCheck(
         ? `Tu foto anterior no incluía el alcance de usuario. Si respondés «Sí», también incorpora por primera vez lo del usuario (${userItemCount} ${userItemCount === 1 ? "cosa" : "cosas"}).`
         : `Your previous snapshot did not include user scope. Answering "Yes" will also include user-level items for the first time (${userItemCount} ${userItemCount === 1 ? "item" : "items"}).`
     );
+  }
+  if (hasReviewedMcpOrHooks(report, diff)) {
+    lines.push(formatMcpHookScopeNotice(lang));
   }
   if (options.details) {
     lines.push(...formatDetailsBlock(report, ledger, changes, lang));

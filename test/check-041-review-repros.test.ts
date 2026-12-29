@@ -476,4 +476,90 @@ describe("VMMCP 0.4.1 review repros — blockers 1 & 2 and improvements 3–7", 
     expect(readme).toContain("verifiable-memory-mcp check");
     expect(readme).not.toContain("`recall` and `export` (also `timeline` and `chain`) return the entries **without any warning**");
   });
+
+  it("MCP / hooks value-omission notice: always shown in check when MCP servers or hooks are reviewed (with or without changes), omitted when none exist", () => {
+    const noticeEs =
+      "Ojo: no miro los valores de argumentos ni de variables de entorno de MCP, ni los argumentos de hooks.";
+    const noticeEn =
+      "Note: I do not inspect MCP argument values, MCP environment variable values, or hook arguments.";
+
+    // 1. Project with ONLY a rule file (no MCP servers, no hooks) -> notice NOT shown
+    writeFile(join(projectDir, "AGENTS.md"), "# Only rules\n");
+    const noMcpFirst = runInRealPty(
+      ["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir],
+      ["s"]
+    );
+    expect(noMcpFirst.status).toBe(0);
+    expect(noMcpFirst.output).not.toContain(noticeEs);
+
+    const noMcpClean = runCliSubprocess(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]);
+    expect(noMcpClean.status).toBe(0);
+    expect(noMcpClean.stdout).not.toContain(noticeEs);
+
+    // 2. Add an MCP server -> notice shown WITH changes AND after confirming WITHOUT changes (es & en)
+    writeFile(
+      join(projectDir, ".mcp.json"),
+      JSON.stringify({ mcpServers: { demo: { command: "npx", args: ["-y", "demo-mcp"] } } })
+    );
+    const mcpChanged = runInRealPty(
+      ["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir],
+      ["s"]
+    );
+    expect(mcpChanged.status).toBe(0);
+    expect(mcpChanged.output).toContain(noticeEs);
+
+    const mcpUnchangedEs = runCliSubprocess([
+      "check",
+      "--project",
+      projectDir,
+      "--home",
+      homeDir,
+      "--data-dir",
+      dataDir,
+    ]);
+    expect(mcpUnchangedEs.status).toBe(0);
+    expect(mcpUnchangedEs.stdout).toContain("Sin cambios en lo que pude revisar");
+    expect(mcpUnchangedEs.stdout).toContain(noticeEs);
+
+    const mcpUnchangedEn = runCliSubprocess(
+      ["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir],
+      { extraEnv: { LC_ALL: "en_US.UTF-8" } }
+    );
+    expect(mcpUnchangedEn.status).toBe(0);
+    expect(mcpUnchangedEn.stdout).toContain("No changes in what I could check");
+    expect(mcpUnchangedEn.stdout).toContain(noticeEn);
+
+    // 3. Project with ONLY a hook (no MCP servers) -> notice shown with & without changes
+    const dataHooks = join(sandboxRoot, "data-hooks");
+    const projHooks = join(sandboxRoot, "proj-hooks");
+    mkdirSync(dataHooks, { recursive: true });
+    mkdirSync(projHooks, { recursive: true });
+    writeFile(
+      join(projHooks, ".claude/settings.json"),
+      JSON.stringify({
+        hooks: {
+          PreToolUse: [{ matcher: "Bash", hooks: [{ type: "command", command: "echo hi" }] }],
+        },
+      })
+    );
+    const hookFirst = runInRealPty(
+      ["check", "--project", projHooks, "--home", homeDir, "--data-dir", dataHooks],
+      ["s"]
+    );
+    expect(hookFirst.status).toBe(0);
+    expect(hookFirst.output).toContain(noticeEs);
+
+    const hookUnchanged = runCliSubprocess([
+      "check",
+      "--project",
+      projHooks,
+      "--home",
+      homeDir,
+      "--data-dir",
+      dataHooks,
+    ]);
+    expect(hookUnchanged.status).toBe(0);
+    expect(hookUnchanged.stdout).toContain("Sin cambios en lo que pude revisar");
+    expect(hookUnchanged.stdout).toContain(noticeEs);
+  });
 });
