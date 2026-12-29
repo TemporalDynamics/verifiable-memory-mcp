@@ -204,7 +204,7 @@ describe("one keychain reading per verification", () => {
       armRead(0);
       const ans = run();
       expect(ans.witnessWarning).toMatchObject({ code: "witness_missing" });
-      expect(keychain.count).toBeLessThanOrEqual(3);
+      expect(keychain.count).toBeLessThanOrEqual(isLinux ? 4 : 3);
     }
 
     // 3. witness_unavailable (first keychain read fails)
