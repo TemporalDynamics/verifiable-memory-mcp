@@ -485,33 +485,71 @@ export interface RecoveredView {
   readonly notAccredited: ReadonlySet<string>;
 }
 
-/** Null for a memory that was never recovered, so ordinary responses keep their shape. */
-export function recoveredView(keychain: KeychainView = readKeychainView()): RecoveredView | null {
+export interface ReadOnlyWitnessWarning {
+  readonly code: "witness_mismatch";
+  readonly message: string;
+}
+
+export interface ReadOnlyToolContext {
+  readonly view: RecoveredView | null;
+  readonly witnessWarning: ReadOnlyWitnessWarning | null;
+}
+
+/**
+ * Single keychain + SQLite snapshot read for read-only MCP tools (`recall`,
+ * `timeline`, `chain`). Uses the same one keychain read (`readKeychainView`)
+ * to surface both recovered-history continuity and a `witness_mismatch` warning.
+ */
+export function readReadOnlyToolContext(keychain: KeychainView = readKeychainView()): ReadOnlyToolContext {
   const database = getDb();
   const { rows, intact } = database.transaction(() => readChain(database)).deferred();
+  const head = rows.length ? rows[rows.length - 1]!.entry_hash : null;
+
+  const witnessFailure = isStateRootSkipped() ? null : verifyWitnessAgainst(head, keychain);
+  const witnessWarning: ReadOnlyWitnessWarning | null =
+    witnessFailure === "witness_mismatch"
+      ? {
+          code: "witness_mismatch",
+          message:
+            "The OS keychain witness does not match the current memory head. Returned entries may reflect an altered, rolled-back, or unwitnessed state; run verify or recover.",
+        }
+      : null;
+
   const continuity = continuityOf(
     rows.map((r) => ({ content: r.content, entryHash: r.entry_hash })),
     keychain.log.hashes
   );
-  if (!continuity) return null;
-  const head = rows.length ? rows[rows.length - 1]!.entry_hash : null;
-  let witnessContinuity: Assurance["witnessContinuity"] = "skipped";
-  if (!isStateRootSkipped()) {
-    const failure = verifyWitnessAgainst(head, keychain);
-    witnessContinuity =
-      failure === null
-        ? head === null ? "empty" : "matches"
-        : failure === "witness_missing" ? "missing" : failure === "witness_unavailable" ? "unavailable" : "mismatch";
-  }
+  if (!continuity) return { view: null, witnessWarning };
+
+  const witnessContinuity: Assurance["witnessContinuity"] = isStateRootSkipped()
+    ? "skipped"
+    : witnessFailure === null
+      ? head === null
+        ? "empty"
+        : "matches"
+      : witnessFailure === "witness_missing"
+        ? "missing"
+        : witnessFailure === "witness_unavailable"
+          ? "unavailable"
+          : "mismatch";
+
   return {
-    continuity,
-    assurance: {
-      internalIntegrity: intact ? "intact" : "broken",
-      witnessContinuity,
-      historicalContinuity: historicalContinuityOf(continuity),
+    view: {
+      continuity,
+      assurance: {
+        internalIntegrity: intact ? "intact" : "broken",
+        witnessContinuity,
+        historicalContinuity: historicalContinuityOf(continuity),
+      },
+      notAccredited: new Set(rows.slice(0, continuity.accreditedFromSequence).map((r) => r.id)),
     },
-    notAccredited: new Set(rows.slice(0, continuity.accreditedFromSequence).map((r) => r.id)),
+    witnessWarning,
   };
+}
+
+/** Null for a memory that was never recovered, so ordinary responses keep their shape. */
+export function recoveredView(keychain: KeychainView = readKeychainView()): RecoveredView | null {
+  return readReadOnlyToolContext(keychain).view;
 }
 
 export function markEntry<T extends { id: string }>(view: RecoveredView | null, entry: T) {
@@ -798,10 +836,6 @@ export function readChain(database: Database.Database): { rows: ChainRow[]; inta
 /** Recovery entry hashes remembered outside the database. Best effort: empty when unreadable. */
 function recoveryLog(): { hashes: string[]; complete: boolean } {
   return readHashList(new WitnessEntry(SERVICE_NAME, RECOVERY_LOG_ACCOUNT));
-}
-
-export function knownRecoveries(): string[] {
-  return recoveryLog().hashes;
 }
 
 /**

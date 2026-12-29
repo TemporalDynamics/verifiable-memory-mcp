@@ -66,12 +66,18 @@ async function load() {
   const { recover } = await import("../src/recovery.js");
   const { remember } = await import("../src/tools/remember.js");
   const { verify } = await import("../src/tools/verify.js");
+  const { recall } = await import("../src/tools/recall.js");
+  const { timeline } = await import("../src/tools/timeline.js");
+  const { chainData } = await import("../src/tools/chain.js");
   const { inspectMemoryStateReadOnly } = await import("../src/env/scan.js");
   return {
     db,
     recover,
     write: (content: string) => JSON.parse((remember({ content }).content[0] as { text: string }).text),
     check: (id: string) => JSON.parse((verify({ id }).content[0] as { text: string }).text),
+    recall: (query: string) => JSON.parse((recall({ query }).content[0] as { text: string }).text),
+    timeline: () => JSON.parse((timeline({}).content[0] as { text: string }).text),
+    chain: () => JSON.parse((chainData({}).content[0] as { text: string }).text),
     snapshot: () => db.readVerifiedSnapshot() as any,
     audit: () => inspectMemoryStateReadOnly(dir) as any,
   };
@@ -180,4 +186,14 @@ describe("one keychain reading per verification", () => {
       if (rows().length > before) expect(rows().at(-1)!.content, `read ${n} of ${total} failed`).toContain(recovery);
     }
   }, 120_000);
+
+  it("recall, timeline, and chain emit witnessWarning on mismatch using the same single keychain reading", async () => {
+    const { m } = await rolledBack(true);
+    for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
+      armRead(0);
+      const ans = run();
+      expect(ans.witnessWarning).toMatchObject({ code: "witness_mismatch" });
+      expect(keychain.count).toBeLessThanOrEqual(3);
+    }
+  });
 });

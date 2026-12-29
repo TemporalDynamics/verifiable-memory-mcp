@@ -1,0 +1,919 @@
+import { statSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { diffEnvironment, summarizeDiffForSnapshot } from "../env/diff.js";
+import { buildSnapshotPayload, scanEnvironment } from "../env/scan.js";
+import {
+  appendVerifiedSnapshot,
+  findLatestSnapshotForProject,
+  findSelectedReferenceForProject,
+  getSnapshotDbPath,
+  getSnapshotsForProject,
+  inspectSnapshotLedgerReadOnly,
+  SnapshotLedgerInspection,
+} from "../env/store.js";
+import { EnvAuditReport, EnvDiffReport, EnvScope } from "../env/types.js";
+import { sha256 } from "../hashing.js";
+import { WitnessEntry } from "../witness.js";
+import type { CliInteractiveIo, CliRunResult } from "./commands.js";
+
+export type CheckLang = "es" | "en";
+
+export interface CheckOptions {
+  readonly projectDir?: string;
+  readonly homeDir?: string;
+  readonly dataDir: string;
+  readonly projectOnly: boolean;
+  readonly extraSkillDirs: readonly string[];
+  readonly details: boolean;
+  readonly lang?: CheckLang;
+  readonly now?: () => Date;
+}
+
+type ChangeAction = "added" | "modified" | "removed";
+type ChangeCategory = "skill" | "rule" | "mcp" | "hook";
+
+interface CheckChangeItem {
+  readonly category: ChangeCategory;
+  readonly action: ChangeAction;
+  readonly label: string;
+  readonly displayPath: string;
+  readonly absPath: string | null;
+  readonly mtimeProbePaths: readonly string[];
+  readonly detailLine: string;
+  readonly subLines: readonly string[];
+}
+
+const SERVICE_NAME = "verifiable-memory-mcp";
+const SKIP_STATE_ROOT = "VMCP_SKIP_STATE_ROOT";
+
+export function detectCheckLang(env: NodeJS.ProcessEnv = process.env): CheckLang {
+  const raw = (env.LC_ALL || env.LC_MESSAGES || env.LANG || "").trim();
+  if (raw) {
+    return raw.toLowerCase().startsWith("es") ? "es" : "en";
+  }
+  try {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale;
+    if (locale && locale.toLowerCase().startsWith("es")) return "es";
+  } catch {
+    // ignore locale resolution failures
+  }
+  return "en";
+}
+
+function shortHash(hash: string | null): string {
+  return hash ? hash.slice(0, 12) : "none";
+}
+
+function parseYesNoAnswer(answer: string, lang: CheckLang): "yes" | "no" | "unsure" {
+  const n = answer.trim().toLowerCase();
+  if (lang === "es") {
+    if (n === "s" || n === "si" || n === "sí") return "yes";
+  } else {
+    if (n === "y" || n === "yes") return "yes";
+  }
+  if (n === "n" || n === "no") return "no";
+  return "unsure";
+}
+
+function formatRelativeTime(isoDate: string, now: Date, lang: CheckLang): string {
+  const parsed = Date.parse(isoDate);
+  if (!Number.isFinite(parsed)) return isoDate;
+  const diffMs = Math.max(0, now.getTime() - parsed);
+  const mins = Math.floor(diffMs / 60_000);
+  if (mins < 1) {
+    return lang === "es" ? "hace menos de un minuto" : "less than a minute ago";
+  }
+  if (mins < 60) {
+    if (lang === "es") return mins === 1 ? "hace 1 minuto" : `hace ${mins} minutos`;
+    return mins === 1 ? "1 minute ago" : `${mins} minutes ago`;
+  }
+  const hours = Math.floor(mins / 60);
+  if (hours < 24) {
+    if (lang === "es") return hours === 1 ? "hace 1 hora" : `hace ${hours} horas`;
+    return hours === 1 ? "1 hour ago" : `${hours} hours ago`;
+  }
+  const days = Math.floor(hours / 24);
+  if (lang === "es") return days === 1 ? "hace 1 día" : `hace ${days} días`;
+  return days === 1 ? "1 day ago" : `${days} days ago`;
+}
+
+function formatTimestamp(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+}
+
+function probeMtime(paths: readonly string[]): Date | null {
+  let latest: Date | null = null;
+  for (const p of paths) {
+    try {
+      const st = statSync(p);
+      if (!latest || st.mtimeMs > latest.getTime()) {
+        latest = st.mtime;
+      }
+    } catch {
+      // missing or unreadable — omit mtime cleanly
+    }
+  }
+  return latest;
+}
+
+function resolveDiskPath(
+  scope: EnvScope,
+  rawPath: string,
+  projectDir: string,
+  homeDir: string,
+  extraRootByLabel: ReadonlyMap<string, string>
+): string | null {
+  const cleaned = rawPath.replace(/\[project\]$/, "");
+  if (cleaned.startsWith("~/")) {
+    return path.join(homeDir, cleaned.slice(2));
+  }
+  if (path.isAbsolute(cleaned)) {
+    return cleaned;
+  }
+  if (scope === "extra") {
+    const slash = cleaned.indexOf("/");
+    const label = slash === -1 ? cleaned : cleaned.slice(0, slash);
+    const rest = slash === -1 ? "" : cleaned.slice(slash + 1);
+    const base = extraRootByLabel.get(label);
+    if (!base) return null;
+    return rest ? path.join(base, rest) : base;
+  }
+  if (scope === "user") {
+    return path.join(homeDir, cleaned);
+  }
+  return path.join(projectDir, cleaned);
+}
+
+function humanKind(item: CheckChangeItem, lang: CheckLang): string {
+  if (lang === "es") {
+    if (item.category === "rule") {
+      if (item.action === "added") return "las instrucciones de tu agente (nuevo)";
+      if (item.action === "removed") return "las instrucciones de tu agente (borrado)";
+      return "las instrucciones de tu agente";
+    }
+    if (item.category === "skill") {
+      if (item.action === "added") return "skill agregada";
+      if (item.action === "removed") return "skill borrada";
+      return "skill modificada";
+    }
+    if (item.category === "mcp") {
+      if (item.action === "added") return "servidor MCP agregado";
+      if (item.action === "removed") return "servidor MCP borrado";
+      return "servidor MCP modificado";
+    }
+    if (item.action === "added") return "hook agregado";
+    if (item.action === "removed") return "hook borrado";
+    return "hook modificado";
+  }
+
+  if (item.category === "rule") {
+    if (item.action === "added") return "your agent's instructions (added)";
+    if (item.action === "removed") return "your agent's instructions (removed)";
+    return "your agent's instructions";
+  }
+  if (item.category === "skill") {
+    if (item.action === "added") return "added skill";
+    if (item.action === "removed") return "removed skill";
+    return "modified skill";
+  }
+  if (item.category === "mcp") {
+    if (item.action === "added") return "added MCP server";
+    if (item.action === "removed") return "removed MCP server";
+    return "modified MCP server";
+  }
+  if (item.action === "added") return "added hook";
+  if (item.action === "removed") return "removed hook";
+  return "modified hook";
+}
+
+function buildChangeItems(
+  diff: EnvDiffReport,
+  projectDir: string,
+  homeDir: string,
+  extraRootByLabel: ReadonlyMap<string, string>
+): CheckChangeItem[] {
+  const items: CheckChangeItem[] = [];
+
+  for (const r of diff.rules.modified) {
+    const abs = resolveDiskPath(r.scope, r.relativePath, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "rule",
+      action: "modified",
+      label: r.relativePath,
+      displayPath: abs ?? r.relativePath,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `~ rule ${r.id} (${shortHash(r.previousSha256)} -> ${shortHash(r.currentSha256)})`,
+      subLines: [],
+    });
+  }
+  for (const r of diff.rules.added) {
+    const abs = resolveDiskPath(r.scope, r.relativePath, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "rule",
+      action: "added",
+      label: r.relativePath,
+      displayPath: abs ?? r.relativePath,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `+ rule ${r.id} (${shortHash(r.sha256)})`,
+      subLines: [],
+    });
+  }
+  for (const r of diff.rules.removed) {
+    const abs = resolveDiskPath(r.scope, r.relativePath, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "rule",
+      action: "removed",
+      label: r.relativePath,
+      displayPath: abs ?? r.relativePath,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `- rule ${r.id} (was ${shortHash(r.sha256)})`,
+      subLines: [],
+    });
+  }
+
+  for (const s of diff.skills.modified) {
+    if (s.filesAdded.length === 0 && s.filesModified.length === 0 && s.filesRemoved.length === 0) {
+      continue;
+    }
+    const relSkill = `${s.rootLabel}/${s.name}`;
+    const abs = resolveDiskPath(s.scope, relSkill, projectDir, homeDir, extraRootByLabel);
+    const probePaths: string[] = [];
+    if (abs) {
+      for (const f of s.filesModified) probePaths.push(path.join(abs, f.relativePath));
+      for (const f of s.filesAdded) probePaths.push(path.join(abs, f.relativePath));
+      if (probePaths.length === 0) probePaths.push(abs);
+    }
+    const subLines: string[] = [
+      ...s.filesAdded.map((f) => `+ ${f.relativePath} (${shortHash(f.sha256)})`),
+      ...s.filesModified.map((f) => `~ ${f.relativePath} (${shortHash(f.previousSha256)} -> ${shortHash(f.currentSha256)})`),
+      ...s.filesRemoved.map((f) => `- ${f.relativePath} (was ${shortHash(f.sha256)})`),
+      ...s.filesUnverifiable.map((f) => `! ${f} (unverifiable)`),
+    ];
+    items.push({
+      category: "skill",
+      action: "modified",
+      label: s.name,
+      displayPath: abs ?? relSkill,
+      absPath: abs,
+      mtimeProbePaths: probePaths,
+      detailLine: `~ skill ${s.id} (${shortHash(s.previousFolderHash)} -> ${shortHash(s.currentFolderHash)})`,
+      subLines,
+    });
+  }
+  for (const s of diff.skills.added) {
+    const relSkill = `${s.rootLabel}/${s.name}`;
+    const abs = resolveDiskPath(s.scope, relSkill, projectDir, homeDir, extraRootByLabel);
+    const probePaths: string[] = [];
+    if (abs) {
+      for (const f of s.files) probePaths.push(path.join(abs, f.relativePath));
+      if (probePaths.length === 0) probePaths.push(abs);
+    }
+    items.push({
+      category: "skill",
+      action: "added",
+      label: s.name,
+      displayPath: abs ?? relSkill,
+      absPath: abs,
+      mtimeProbePaths: probePaths,
+      detailLine: `+ skill ${s.id} (${s.fileCount} file(s), ${shortHash(s.folderHash)})`,
+      subLines: [],
+    });
+  }
+  for (const s of diff.skills.removed) {
+    const relSkill = `${s.rootLabel}/${s.name}`;
+    const abs = resolveDiskPath(s.scope, relSkill, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "skill",
+      action: "removed",
+      label: s.name,
+      displayPath: abs ?? relSkill,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `- skill ${s.id} (was ${shortHash(s.folderHash)})`,
+      subLines: [],
+    });
+  }
+
+  for (const m of diff.mcpServers.modified) {
+    const abs = resolveDiskPath(m.scope, m.sourceFile, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "mcp",
+      action: "modified",
+      label: m.name,
+      displayPath: abs ?? m.sourceFile,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `~ mcp ${m.id} (changed: ${m.changedFields.join(", ") || "config"}, ${shortHash(m.previousConfigHash)} -> ${shortHash(m.currentConfigHash)})`,
+      subLines: [],
+    });
+  }
+  for (const m of diff.mcpServers.added) {
+    const abs = resolveDiskPath(m.scope, m.sourceFile, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "mcp",
+      action: "added",
+      label: m.name,
+      displayPath: abs ?? m.sourceFile,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `+ mcp ${m.id} (${m.transport}, ${shortHash(m.configHash)})`,
+      subLines: [],
+    });
+  }
+  for (const m of diff.mcpServers.removed) {
+    const abs = resolveDiskPath(m.scope, m.sourceFile, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "mcp",
+      action: "removed",
+      label: m.name,
+      displayPath: abs ?? m.sourceFile,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `- mcp ${m.id} (was ${shortHash(m.configHash)})`,
+      subLines: [],
+    });
+  }
+
+  for (const h of diff.hooks.modified) {
+    const abs = resolveDiskPath(h.scope, h.sourceFile, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "hook",
+      action: "modified",
+      label: h.eventName,
+      displayPath: abs ?? h.sourceFile,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `~ hook ${h.id} (changed: ${h.changedFields.join(", ") || "config"}, ${shortHash(h.previousConfigHash)} -> ${shortHash(h.currentConfigHash)})`,
+      subLines: [],
+    });
+  }
+  for (const h of diff.hooks.added) {
+    const abs = resolveDiskPath(h.scope, h.sourceFile, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "hook",
+      action: "added",
+      label: h.eventName,
+      displayPath: abs ?? h.sourceFile,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `+ hook ${h.id} (event=${h.eventName}, ${shortHash(h.configHash)})`,
+      subLines: [],
+    });
+  }
+  for (const h of diff.hooks.removed) {
+    const abs = resolveDiskPath(h.scope, h.sourceFile, projectDir, homeDir, extraRootByLabel);
+    items.push({
+      category: "hook",
+      action: "removed",
+      label: h.eventName,
+      displayPath: abs ?? h.sourceFile,
+      absPath: abs,
+      mtimeProbePaths: abs ? [abs] : [],
+      detailLine: `- hook ${h.id} (was ${shortHash(h.configHash)})`,
+      subLines: [],
+    });
+  }
+
+  return items;
+}
+
+function formatUnreadableHint(count: number, lang: CheckLang): string {
+  if (lang === "es") {
+    const noun = count === 1 ? "1 archivo" : `${count} archivos`;
+    return `No pude revisar ${noun}. Ver todo: --details`;
+  }
+  const noun = count === 1 ? "1 file" : `${count} files`;
+  return `Could not check ${noun}. See all: --details`;
+}
+
+function formatFirstTimeCounts(report: EnvAuditReport, lang: CheckLang): string[] {
+  const total =
+    report.skills.length + report.rules.length + report.mcpServers.length + report.hooks.length;
+  const parts: string[] = [];
+
+  if (lang === "es") {
+    if (report.skills.length > 0) {
+      parts.push(report.skills.length === 1 ? "1 skill" : `${report.skills.length} skills`);
+    }
+    if (report.rules.length > 0) {
+      parts.push(
+        report.rules.length === 1
+          ? "1 archivo de instrucciones"
+          : `${report.rules.length} archivos de instrucciones`
+      );
+    }
+    if (report.mcpServers.length > 0) {
+      parts.push(
+        report.mcpServers.length === 1
+          ? "1 servidor MCP"
+          : `${report.mcpServers.length} servidores MCP`
+      );
+    }
+    if (report.hooks.length > 0) {
+      parts.push(report.hooks.length === 1 ? "1 hook" : `${report.hooks.length} hooks`);
+    }
+
+    const header =
+      total === 1
+        ? "Encontré 1 cosa que puede influir en tus agentes:"
+        : `Encontré ${total} cosas que pueden influir en tus agentes:`;
+    const lines = [header];
+    if (parts.length > 0) lines.push(`  ${parts.join("   ")}`);
+    lines.push("Esto muestra cómo está hoy, no certifica que esté limpio.");
+    return lines;
+  }
+
+  if (report.skills.length > 0) {
+    parts.push(report.skills.length === 1 ? "1 skill" : `${report.skills.length} skills`);
+  }
+  if (report.rules.length > 0) {
+    parts.push(
+      report.rules.length === 1
+        ? "1 instruction file"
+        : `${report.rules.length} instruction files`
+    );
+  }
+  if (report.mcpServers.length > 0) {
+    parts.push(
+      report.mcpServers.length === 1 ? "1 MCP server" : `${report.mcpServers.length} MCP servers`
+    );
+  }
+  if (report.hooks.length > 0) {
+    parts.push(report.hooks.length === 1 ? "1 hook" : `${report.hooks.length} hooks`);
+  }
+
+  const header =
+    total === 1
+      ? "Found 1 thing that can influence your agents:"
+      : `Found ${total} things that can influence your agents:`;
+  const lines = [header];
+  if (parts.length > 0) lines.push(`  ${parts.join("   ")}`);
+  lines.push("This shows how things look today; it does not certify they are clean.");
+  return lines;
+}
+
+function formatDetailsBlock(
+  report: EnvAuditReport,
+  ledger: SnapshotLedgerInspection,
+  changes: readonly CheckChangeItem[] | null,
+  lang: CheckLang
+): string[] {
+  const lines: string[] = [];
+  lines.push("");
+  lines.push(lang === "es" ? "--- Detalles ---" : "--- Details ---");
+  lines.push(`Project: ${report.projectName} (${report.projectId}) [${report.scopeMode}]`);
+  lines.push(`Summary: ${shortHash(report.summaryHash)}`);
+  lines.push(
+    `Memory:  ${report.memory.status} (${report.memory.entryCount} entries, head ${shortHash(report.memory.headHash)}, witness ${report.memory.witnessStatus})`
+  );
+  if (report.memory.recoveredHistory) {
+    lines.push(
+      `Recovery: ${report.memory.recoveredHistory.accreditation} (${report.memory.recoveredHistory.recoveryCount} boundary record(s), accredited from #${report.memory.recoveredHistory.accreditedFromSequence})`
+    );
+  }
+  lines.push(
+    `Snapshots: ${ledger.status} (${ledger.records.length} total, head ${shortHash(ledger.headHash)}, witness ${ledger.witnessStatus})`
+  );
+
+  if (changes && changes.length > 0) {
+    lines.push(lang === "es" ? "Cambios (huellas):" : "Changes (hashes):");
+    for (const c of changes) {
+      lines.push(`  ${c.detailLine}`);
+      for (const s of c.subLines) lines.push(`    ${s}`);
+    }
+  } else if (changes === null) {
+    for (const s of report.skills) {
+      lines.push(`  skill  ${s.id} (${s.fileCount} file(s), ${shortHash(s.folderHash)})`);
+    }
+    for (const r of report.rules) {
+      lines.push(`  rule   ${r.id} (${shortHash(r.sha256)})`);
+    }
+    for (const m of report.mcpServers) {
+      lines.push(`  mcp    ${m.id} (${m.transport}, ${shortHash(m.configHash)})`);
+    }
+    for (const h of report.hooks) {
+      lines.push(`  hook   ${h.id} (event=${h.eventName}, ${shortHash(h.configHash)})`);
+    }
+  }
+
+  if (report.unverifiable.length > 0) {
+    lines.push(lang === "es" ? "No pude revisar:" : "Could not check:");
+    for (const u of report.unverifiable) {
+      lines.push(`  ! [${u.reason}] ${u.scope}:${u.path} — ${u.detail}`);
+    }
+  }
+
+  if (report.coverage.unknownConfigs.length > 0) {
+    lines.push(lang === "es" ? "Configuraciones fuera de cobertura:" : "Unsupported configs:");
+    for (const c of report.coverage.unknownConfigs) {
+      lines.push(`  ? [${c.reason}] ${c.scope}:${c.path} — ${c.message}`);
+    }
+  }
+
+  if (report.signals.length > 0) {
+    lines.push(lang === "es" ? "Avisos:" : "Notices:");
+    for (const sig of report.signals) {
+      lines.push(`  [${sig.severity.toUpperCase()}] ${sig.code} (${sig.subject}): ${sig.message}`);
+    }
+  }
+
+  return lines;
+}
+
+function checkWitnessBlockers(
+  report: EnvAuditReport,
+  ledger: SnapshotLedgerInspection,
+  dataDir: string,
+  lang: CheckLang
+): { readonly reasons: readonly string[]; readonly hasBlocker: boolean } {
+  const skipStateRoot = process.env[SKIP_STATE_ROOT]?.toLowerCase() === "true";
+  const reasons: string[] = [];
+
+  if (skipStateRoot) {
+    reasons.push(
+      lang === "es"
+        ? "La verificación del testigo está desactivada (VMCP_SKIP_STATE_ROOT=true)."
+        : "Witness verification is disabled (VMCP_SKIP_STATE_ROOT=true)."
+    );
+  }
+
+  const memoryUnwitnessed =
+    !skipStateRoot &&
+    (report.memory.status === "unwitnessed" ||
+      (report.memory.entryCount > 0 &&
+        (report.memory.witnessStatus === "missing" ||
+          report.memory.witnessStatus === "unavailable")));
+
+  if (memoryUnwitnessed) {
+    reasons.push(
+      lang === "es"
+        ? report.memory.witnessStatus === "unavailable"
+          ? "El testigo de la memoria en el llavero del sistema no está disponible."
+          : "Falta el testigo de la memoria en el llavero del sistema."
+        : report.memory.witnessStatus === "unavailable"
+          ? "The memory witness in the OS keychain is unavailable."
+          : "The memory witness is missing from the OS keychain."
+    );
+  }
+
+  const snapshotUnwitnessed =
+    !skipStateRoot &&
+    (ledger.status === "unwitnessed" ||
+      (ledger.records.length > 0 &&
+        (ledger.witnessStatus === "missing" || ledger.witnessStatus === "unavailable")));
+
+  if (snapshotUnwitnessed) {
+    reasons.push(
+      lang === "es"
+        ? ledger.witnessStatus === "unavailable"
+          ? "El testigo de las fotos en el llavero del sistema no está disponible."
+          : "Falta el testigo de las fotos en el llavero del sistema."
+        : ledger.witnessStatus === "unavailable"
+          ? "The snapshot witness in the OS keychain is unavailable."
+          : "The snapshot witness is missing from the OS keychain."
+    );
+  }
+
+  // When no snapshot ledger exists yet, verify read-only that the OS keychain can be queried.
+  if (!skipStateRoot && !ledger.dbExists && !snapshotUnwitnessed) {
+    const snapPath = getSnapshotDbPath(dataDir);
+    const snapAccount = `env-snapshot-root-${sha256(snapPath).slice(0, 16)}`;
+    try {
+      new WitnessEntry(SERVICE_NAME, snapAccount).resolve();
+    } catch {
+      reasons.push(
+        lang === "es"
+          ? "El llavero del sistema no está disponible para proteger la foto."
+          : "The OS keychain is unavailable to witness the snapshot."
+      );
+    }
+  }
+
+  return { reasons, hasBlocker: reasons.length > 0 };
+}
+
+export async function runCheck(
+  options: CheckOptions,
+  io: CliInteractiveIo
+): Promise<CliRunResult> {
+  const lang = options.lang ?? detectCheckLang();
+  const now = options.now ?? (() => new Date());
+  const homeDir = path.resolve(options.homeDir ?? os.homedir());
+  const extraRootByLabel = new Map<string, string>();
+  for (const extra of options.extraSkillDirs) {
+    const resolved = path.resolve(extra);
+    extraRootByLabel.set(path.basename(resolved), resolved);
+  }
+
+  // Single scan & read-only ledger inspection up front so that confirming "Sí"
+  // saves the exact state that was displayed to the operator.
+  const report = scanEnvironment({
+    projectDir: options.projectDir,
+    homeDir,
+    dataDir: options.dataDir,
+    projectOnly: options.projectOnly,
+    extraSkillDirs: [...options.extraSkillDirs],
+  });
+  const projectDir = report.projectDir;
+  const ledger = inspectSnapshotLedgerReadOnly(options.dataDir);
+
+  // Rule 5: Altered memory or snapshots — show FIRST, do NOT ask, exit 2.
+  if (report.memory.status === "altered" || ledger.status === "altered") {
+    const lines: string[] = [];
+    if (report.memory.status === "altered") {
+      lines.push(
+        lang === "es"
+          ? "ALERTA: La memoria está alterada o no coincide con su testigo."
+          : "ALERT: Memory is altered or does not match its witness."
+      );
+    }
+    if (ledger.status === "altered") {
+      lines.push(
+        lang === "es"
+          ? "ALERTA: Las fotos del entorno están alteradas o no coinciden con su testigo."
+          : "ALERT: Environment snapshots are altered or do not match their witness."
+      );
+    }
+    lines.push(
+      lang === "es"
+        ? "No se guardó nada. Revisá antes de continuar. Ver todo: --details"
+        : "Nothing was saved. Review before continuing. See all: --details"
+    );
+    if (options.details) {
+      lines.push(...formatDetailsBlock(report, ledger, null, lang));
+    }
+    return { exitCode: 2, stdout: `${lines.join("\n")}\n`, stderr: "" };
+  }
+
+  const unreadableCount = report.unverifiable.length + report.coverage.unknownConfigs.length;
+  const witnessCheck = checkWitnessBlockers(report, ledger, options.dataDir, lang);
+  const projectSnapshots = getSnapshotsForProject(ledger.records, report.projectId);
+  const selectedRef = findSelectedReferenceForProject(ledger.records, report.projectId);
+  const latestForProject = findLatestSnapshotForProject(ledger.records, report.projectId);
+
+  // FIRST TIME IN PROJECT (no prior snapshot for this project)
+  if (projectSnapshots.length === 0 || !selectedRef || !latestForProject) {
+    const lines = formatFirstTimeCounts(report, lang);
+    if (unreadableCount > 0) {
+      lines.push(formatUnreadableHint(unreadableCount, lang));
+    }
+    if (options.details) {
+      lines.push(...formatDetailsBlock(report, ledger, null, lang));
+    }
+
+    // Rule 6 / 2d: Cannot save when witness protection is unavailable/skipped.
+    if (witnessCheck.hasBlocker) {
+      lines.push(
+        lang === "es"
+          ? "No puedo guardar la foto sin testigo (no se saltea la protección):"
+          : "Cannot save a snapshot without a witness (protection is not bypassed):"
+      );
+      for (const r of witnessCheck.reasons) lines.push(`  - ${r}`);
+      return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
+    }
+
+    // Rule 7: Non-interactive terminal — show only, never ask or save, exit 1.
+    if (!io.isTTY) {
+      return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
+    }
+
+    io.writePreview(`${lines.join("\n")}\n`);
+    const question =
+      lang === "es"
+        ? "¿Guardo una foto para avisarte si algo cambia? [s/N] "
+        : "Save a snapshot so I can alert you if anything changes? [y/N] ";
+    const answer = await io.prompt(question);
+    if (parseYesNoAnswer(answer, lang) !== "yes") {
+      io.writePreview(
+        lang === "es" ? "No guardé ninguna foto.\n" : "No snapshot was saved.\n"
+      );
+      return { exitCode: 1, stdout: "", stderr: "" };
+    }
+
+    const payload = buildSnapshotPayload(report, {
+      setsSelectedReference: true,
+      diffFromPrevious: null,
+    });
+    const appended = appendVerifiedSnapshot(options.dataDir, payload, {
+      allowUnwitnessed: false,
+    });
+    if (!appended.ok) {
+      io.writePreview(
+        lang === "es"
+          ? `No se pudo guardar la foto: ${appended.detail}\n`
+          : `Could not save snapshot: ${appended.detail}\n`
+      );
+      return {
+        exitCode: appended.status === "refused_altered_snapshot_chain" ? 2 : 1,
+        stdout: "",
+        stderr: "",
+      };
+    }
+
+    io.writePreview(
+      lang === "es"
+        ? "Foto guardada como referencia.\n"
+        : "Snapshot saved as reference.\n"
+    );
+    return { exitCode: 0, stdout: "", stderr: "" };
+  }
+
+  // EXISTING REFERENCE — compare with diff
+  const diff = diffEnvironment(
+    selectedRef.payload,
+    {
+      baselineSource: "selected_reference",
+      baselineSnapshotId: selectedRef.id,
+      baselineSnapshotHash: selectedRef.snapshotHash,
+      selectedReferenceSnapshotId: selectedRef.id,
+      selectedReferenceCapturedAt: selectedRef.createdAt,
+      latestSnapshotId: latestForProject.id,
+      latestSnapshotCapturedAt: latestForProject.createdAt,
+      totalProjectSnapshots: projectSnapshots.length,
+    },
+    report
+  );
+
+  // NO CHANGES (Rules 3 & 4)
+  if (!diff.hasChanges) {
+    const incomplete =
+      diff.diffStatus === "incomplete_verification" ||
+      unreadableCount > 0 ||
+      witnessCheck.hasBlocker;
+
+    if (!incomplete) {
+      // Rule 3: No changes and everything checked -> exit 0, NEVER "estás seguro".
+      const lines = [
+        lang === "es" ? "Sin cambios en lo que pude revisar" : "No changes in what I could check",
+      ];
+      if (options.details) {
+        lines.push(...formatDetailsBlock(report, ledger, [], lang));
+      }
+      return { exitCode: 0, stdout: `${lines.join("\n")}\n`, stderr: "" };
+    }
+
+    // Rule 4: No changes, but missing witness or unreadable items -> exit 3.
+    const lines = [
+      lang === "es"
+        ? "Sin cambios en lo que pude revisar, pero la comprobación quedó incompleta:"
+        : "No changes in what I could check, but verification is incomplete:",
+    ];
+    for (const r of witnessCheck.reasons) {
+      lines.push(`  - ${r}`);
+    }
+    if (unreadableCount > 0) {
+      lines.push(`  - ${formatUnreadableHint(unreadableCount, lang)}`);
+    } else if (diff.diffStatus === "incomplete_verification") {
+      lines.push(
+        lang === "es"
+          ? "  - Algunos elementos no pudieron comprobarse. Ver todo: --details"
+          : "  - Some items could not be verified. See all: --details"
+      );
+    }
+    if (options.details) {
+      lines.push(...formatDetailsBlock(report, ledger, [], lang));
+    }
+    return { exitCode: 3, stdout: `${lines.join("\n")}\n`, stderr: "" };
+  }
+
+  // CHANGES DETECTED (Rules 1, 2a, 2b, 2c, 2d, 6, 7, 8)
+  const changes = buildChangeItems(diff, projectDir, homeDir, extraRootByLabel);
+  const relTime = formatRelativeTime(selectedRef.createdAt, now(), lang);
+  const changeCount = changes.length;
+
+  const header =
+    lang === "es"
+      ? changeCount === 1
+        ? `Cambió 1 cosa desde tu última foto (${relTime})`
+        : `Cambiaron ${changeCount} cosas desde tu última foto (${relTime})`
+      : changeCount === 1
+        ? `1 thing changed since your last snapshot (${relTime})`
+        : `${changeCount} things changed since your last snapshot (${relTime})`;
+
+  const lines: string[] = [header];
+  for (const c of changes) {
+    lines.push(`  ${c.label}   ${humanKind(c, lang)}`);
+  }
+  if (unreadableCount > 0) {
+    lines.push(formatUnreadableHint(unreadableCount, lang));
+  }
+  if (options.details) {
+    lines.push(...formatDetailsBlock(report, ledger, changes, lang));
+  }
+
+  // Rule 6 & Rule 2d: With changes and missing/unavailable witness — show changes,
+  // explain why it cannot save, NEVER offer "Sí", never bypass protection, exit 1.
+  if (witnessCheck.hasBlocker) {
+    lines.push(
+      lang === "es"
+        ? "No puedo guardar una foto nueva porque falta protección de testigo (no se saltea la protección):"
+        : "Cannot save a new snapshot because witness protection is missing (protection is not bypassed):"
+    );
+    for (const r of witnessCheck.reasons) lines.push(`  - ${r}`);
+    lines.push(lang === "es" ? "Rutas:" : "Paths:");
+    for (const c of changes) lines.push(`  - ${c.displayPath}`);
+    return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
+  }
+
+  // Rule 7: Non-interactive terminal — show only, never ask or save, exit 1.
+  if (!io.isTTY) {
+    return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
+  }
+
+  const saveConfirmedSnapshot = (): CliRunResult => {
+    const payload = buildSnapshotPayload(report, {
+      setsSelectedReference: true,
+      diffFromPrevious: summarizeDiffForSnapshot(diff),
+    });
+    const appended = appendVerifiedSnapshot(options.dataDir, payload, {
+      allowUnwitnessed: false,
+    });
+    if (!appended.ok) {
+      io.writePreview(
+        lang === "es"
+          ? `No se pudo guardar la foto: ${appended.detail}\n`
+          : `Could not save snapshot: ${appended.detail}\n`
+      );
+      return {
+        exitCode: appended.status === "refused_altered_snapshot_chain" ? 2 : 1,
+        stdout: "",
+        stderr: "",
+      };
+    }
+    io.writePreview(
+      lang === "es"
+        ? "Foto guardada como nueva referencia (las anteriores se conservan).\n"
+        : "Snapshot saved as the new reference (previous snapshots are preserved).\n"
+    );
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  io.writePreview(`${lines.join("\n")}\n`);
+  const promptHeader =
+    lang === "es"
+      ? "¿Fuiste vos?\n  [s] Sí, fui yo   [n] No fui yo   [Enter] No estoy seguro\n> "
+      : "Was this you?\n  [y] Yes, it was me   [n] No, it wasn't me   [Enter] I'm not sure\n> ";
+  const firstAnswer = await io.prompt(promptHeader);
+  const parsedFirst = parseYesNoAnswer(firstAnswer, lang);
+
+  // Rule 1: Sí -> save exact shown state and promote to reference in one question, exit 0.
+  if (parsedFirst === "yes") {
+    return saveConfirmedSnapshot();
+  }
+
+  // Rule 2a: No -> write nothing, show paths, recommend reviewing before continuing, exit 1.
+  if (parsedFirst === "no") {
+    const noLines: string[] = [
+      lang === "es"
+        ? "No guardé nada. Te recomiendo revisar estas rutas antes de seguir usando el agente:"
+        : "Nothing was saved. Review these paths before continuing to use the agent:",
+    ];
+    for (const c of changes) {
+      noLines.push(`  - ${c.displayPath}`);
+    }
+    io.writePreview(`${noLines.join("\n")}\n`);
+    return { exitCode: 1, stdout: "", stderr: "" };
+  }
+
+  // Rule 2b: "No estoy seguro" (also Enter or unrecognized answer) -> write nothing,
+  // show what each change is, path, and mtime if it exists; clarify date is a clue not proof;
+  // never claim who or what caused it; ask ONE more time only.
+  const unsureLines: string[] = [];
+  for (const c of changes) {
+    unsureLines.push(`  ${c.label} — ${humanKind(c, lang)}`);
+    unsureLines.push(lang === "es" ? `    Ruta: ${c.displayPath}` : `    Path: ${c.displayPath}`);
+    const mtime = probeMtime(c.mtimeProbePaths);
+    if (mtime) {
+      unsureLines.push(
+        lang === "es"
+          ? `    Modificado: ${formatTimestamp(mtime)}`
+          : `    Modified: ${formatTimestamp(mtime)}`
+      );
+    }
+  }
+  unsureLines.push(
+    lang === "es"
+      ? "La fecha de modificación es una pista, no una prueba."
+      : "The modification date is a clue, not proof."
+  );
+  io.writePreview(`${unsureLines.join("\n")}\n`);
+
+  const secondQuestion = lang === "es" ? "¿Fuiste vos? [s/N] " : "Was this you? [y/N] ";
+  const secondAnswer = await io.prompt(secondQuestion);
+  if (parseYesNoAnswer(secondAnswer, lang) === "yes") {
+    return saveConfirmedSnapshot();
+  }
+
+  // Rule 2c: Change remains pending for next check; nothing recorded about the response.
+  io.writePreview(
+    lang === "es"
+      ? "No guardé nada. El cambio queda pendiente para el próximo check.\n"
+      : "Nothing was saved. The change remains pending for the next check.\n"
+  );
+  return { exitCode: 1, stdout: "", stderr: "" };
+}

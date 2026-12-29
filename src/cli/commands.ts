@@ -19,12 +19,14 @@ import {
   summarizeSnapshotLedgerForProject,
 } from "../env/store.js";
 import { EnvAuditReport, EnvDiffReport, SnapshotDiffSummary } from "../env/types.js";
+import { runCheck } from "./check.js";
 
-export type CliCommandName = "audit" | "snapshot" | "diff" | "help" | "version";
+export type CliCommandName = "check" | "audit" | "snapshot" | "diff" | "help" | "version";
 
 export interface CliParsedArgs {
   readonly command: CliCommandName;
   readonly json: boolean;
+  readonly details: boolean;
   readonly exitCodeOnDiff: boolean;
   readonly projectOnly: boolean;
   readonly allowUnwitnessed: boolean;
@@ -51,6 +53,7 @@ export interface CliInteractiveIo {
 const SKIP_STATE_ROOT = "VMCP_SKIP_STATE_ROOT";
 
 const RECOGNIZED_CLI_TOKENS = new Set([
+  "check",
   "audit",
   "snapshot",
   "diff",
@@ -73,6 +76,7 @@ export function formatHelpText(): string {
     "",
     "Usage:",
     "  verifiable-memory-mcp                     Start the MCP server over stdio (8 agent tools)",
+    "  verifiable-memory-mcp check [options]     Review what changed around your agents and confirm whether it was you",
     "  verifiable-memory-mcp audit [options]     Inspect skills, rules, MCP servers, hooks, coverage, and memory state (read-only)",
     "  verifiable-memory-mcp snapshot [options]  Interactively confirm and append a privacy-by-construction snapshot to env-snapshots.db",
     "  verifiable-memory-mcp diff [options]      Compare current environment against the selected reference snapshot for this project",
@@ -81,6 +85,7 @@ export function formatHelpText(): string {
     "                                            uses VMCP_DATA_DIR; typed confirmation is not human authentication)",
     "",
     "Options:",
+    "  --details              (check only) Show notices, hashes, unverifiable items, and full details",
     "  --json                 Emit machine-readable JSON output",
     "  --project <dir>        Project directory to scan (default: current working directory)",
     "  --project-only         Scan only the project directory (skip user home directory)",
@@ -107,6 +112,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
     return {
       command: "help",
       json: false,
+      details: false,
       exitCodeOnDiff: false,
       projectOnly: false,
       allowUnwitnessed: false,
@@ -118,6 +124,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
     return {
       command: "version",
       json: false,
+      details: false,
       exitCodeOnDiff: false,
       projectOnly: false,
       allowUnwitnessed: false,
@@ -125,11 +132,12 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
       extraSkillDirs: [],
     };
   }
-  if (first !== "audit" && first !== "snapshot" && first !== "diff") {
+  if (first !== "check" && first !== "audit" && first !== "snapshot" && first !== "diff") {
     return { error: `Unknown command: ${first}` };
   }
 
   let json = false;
+  let details = false;
   let exitCodeOnDiff = false;
   let projectOnly = false;
   let allowUnwitnessed = false;
@@ -144,6 +152,8 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
     const arg = argv[i]!;
     if (arg === "--json") {
       json = true;
+    } else if (arg === "--details") {
+      details = true;
     } else if (arg === "--exit-code") {
       exitCodeOnDiff = true;
     } else if (arg === "--project-only") {
@@ -156,6 +166,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
       return {
         command: "help",
         json: false,
+        details: false,
         exitCodeOnDiff: false,
         projectOnly: false,
         allowUnwitnessed: false,
@@ -190,6 +201,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
   return {
     command: first,
     json,
+    details,
     exitCodeOnDiff,
     projectOnly,
     allowUnwitnessed,
@@ -563,6 +575,21 @@ export async function runCli(
   }
 
   const dataDir = resolveDataDir(parsed);
+
+  if (parsed.command === "check") {
+    const io = customIo ?? createDefaultInteractiveIo(false);
+    return runCheck(
+      {
+        projectDir: parsed.projectDir,
+        homeDir: parsed.homeDir,
+        dataDir,
+        projectOnly: parsed.projectOnly,
+        extraSkillDirs: parsed.extraSkillDirs,
+        details: parsed.details,
+      },
+      io
+    );
+  }
 
   if (parsed.command === "audit") {
     const baseReport = scanEnvironment({
@@ -954,7 +981,7 @@ export async function runCli(
     };
   }
 
-  const diff = diffEnvironment(
+  const baseDiff = diffEnvironment(
     baselineRecord.payload,
     {
       baselineSource,
@@ -968,6 +995,24 @@ export async function runCli(
     },
     current
   );
+
+  const memoryWitnessMissing =
+    memoryState.status === "unwitnessed" ||
+    (memoryState.entryCount > 0 &&
+      (memoryState.witnessStatus === "missing" ||
+        memoryState.witnessStatus === "unavailable" ||
+        memoryState.witnessStatus === "skipped"));
+  const snapshotWitnessMissing =
+    ledger.status === "unwitnessed" ||
+    (ledger.records.length > 0 &&
+      (ledger.witnessStatus === "missing" ||
+        ledger.witnessStatus === "unavailable" ||
+        ledger.witnessStatus === "skipped"));
+
+  const diff: EnvDiffReport =
+    !baseDiff.hasChanges && (memoryWitnessMissing || snapshotWitnessMissing)
+      ? { ...baseDiff, diffStatus: "incomplete_verification" }
+      : baseDiff;
 
   const stdout = parsed.json ? `${JSON.stringify(diff, null, 2)}\n` : `${formatDiffHuman(diff)}\n`;
 
