@@ -72,7 +72,7 @@ function runCheckInRealPty(
 import os, pty, re, select, subprocess, sys, time
 
 ANSI_RE = re.compile(r'\\x1b\\[[0-9;?]*[A-Za-z]|\\x1b\\][^\\x07]*\\x07|\\x1b[()][A-B0-2]')
-PROMPT_RE = re.compile(r'(?:\\[s/N\\] |\\[y/N\\] |> )')
+PROMPT_RE = re.compile(r'(?:\\[s/N\\] |\\[y/N\\] |> |Todavía no: |Not yet: )')
 
 cmd = sys.argv[1:]
 raw_resp = os.environ.get("VMCP_PTY_RESPONSES", "")
@@ -330,7 +330,7 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
       const previews = [];
       let prompts = 0;
       const res = await runCheck(
-        { projectDir: ${JSON.stringify(projectDir)}, homeDir: ${JSON.stringify(homeDir)}, dataDir: ${JSON.stringify(dataDir)}, projectOnly: false, extraSkillDirs: [], details: false, lang: "es" },
+        { projectDir: ${JSON.stringify(projectDir)}, homeDir: ${JSON.stringify(homeDir)}, dataDir: ${JSON.stringify(dataDir)}, extraSkillDirs: [], details: false, lang: "es" },
         {
           isTTY: true,
           writePreview: (t) => previews.push(t),
@@ -421,9 +421,12 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
     expect(unsure.output).toContain(join(projectDir, "AGENTS.md"));
     expect(unsure.output).toContain(join(projectDir, "CLAUDE.md"));
     expect(unsure.output).toMatch(/Modificado: \d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}/);
+    expect(unsure.output).toContain("Es normal. A veces instalar o actualizar algo cambia otros archivos.");
     expect(unsure.output).toContain("La fecha de modificación es una pista, no una prueba.");
+    expect(unsure.output).toContain("¿Lo reconocés ahora? [s] Sí  [Enter] Todavía no");
     // Asked exactly twice (initial + one follow-up)
-    expect(unsure.output.match(/¿Fuiste vos\?/g)?.length).toBe(2);
+    expect(unsure.output.match(/¿Fuiste vos\?/g)?.length).toBe(1);
+    expect(unsure.output.match(/¿Lo reconocés ahora\?/g)?.length).toBe(1);
 
     // Reference did NOT move; nothing written
     const snapAfter = JSON.parse(
@@ -451,8 +454,10 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
 
     const res = runCheckInRealPty(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir], ["tal vez", "n"]);
     expect(res.status).toBe(1);
+    expect(res.output).toContain("Es normal. A veces instalar o actualizar algo cambia otros archivos.");
     expect(res.output).toContain("La fecha de modificación es una pista, no una prueba.");
-    expect(res.output.match(/¿Fuiste vos\?/g)?.length).toBe(2);
+    expect(res.output.match(/¿Fuiste vos\?/g)?.length).toBe(1);
+    expect(res.output.match(/¿Lo reconocés ahora\?/g)?.length).toBe(1);
 
     const snapAfter = JSON.parse(
       runCliSubprocess(["audit", "--json", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]).stdout
@@ -469,8 +474,10 @@ describe("VMMCP 0.4.1 — `check` command contract (rules 1-9 & 2a-2d)", () => {
 
     const res = runCheckInRealPty(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir], ["", "s"]);
     expect(res.status).toBe(0);
+    expect(res.output).toContain("Es normal. A veces instalar o actualizar algo cambia otros archivos.");
     expect(res.output).toContain("La fecha de modificación es una pista, no una prueba.");
-    expect(res.output.match(/¿Fuiste vos\?/g)?.length).toBe(2);
+    expect(res.output.match(/¿Fuiste vos\?/g)?.length).toBe(1);
+    expect(res.output.match(/¿Lo reconocés ahora\?/g)?.length).toBe(1);
 
     const after = runCliSubprocess(["check", "--project", projectDir, "--home", homeDir, "--data-dir", dataDir]);
     expect(after.status).toBe(0);

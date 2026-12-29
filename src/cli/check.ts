@@ -16,6 +16,7 @@ import { EnvAuditReport, EnvDiffReport, EnvScope } from "../env/types.js";
 import { sha256 } from "../hashing.js";
 import { WitnessEntry } from "../witness.js";
 import type { CliInteractiveIo, CliRunResult } from "./commands.js";
+import { sanitizeForTerminal as safe } from "./terminal-safe.js";
 
 export type CheckLang = "es" | "en";
 
@@ -23,7 +24,6 @@ export interface CheckOptions {
   readonly projectDir?: string;
   readonly homeDir?: string;
   readonly dataDir: string;
-  readonly projectOnly: boolean;
   readonly extraSkillDirs: readonly string[];
   readonly details: boolean;
   readonly lang?: CheckLang;
@@ -37,6 +37,7 @@ interface CheckChangeItem {
   readonly category: ChangeCategory;
   readonly action: ChangeAction;
   readonly label: string;
+  readonly folderHint: string;
   readonly displayPath: string;
   readonly absPath: string | null;
   readonly mtimeProbePaths: readonly string[];
@@ -78,7 +79,7 @@ function parseYesNoAnswer(answer: string, lang: CheckLang): "yes" | "no" | "unsu
 
 function formatRelativeTime(isoDate: string, now: Date, lang: CheckLang): string {
   const parsed = Date.parse(isoDate);
-  if (!Number.isFinite(parsed)) return isoDate;
+  if (!Number.isFinite(parsed)) return safe(isoDate);
   const diffMs = Math.max(0, now.getTime() - parsed);
   const mins = Math.floor(diffMs / 60_000);
   if (mins < 1) {
@@ -202,10 +203,11 @@ function buildChangeItems(
       category: "rule",
       action: "modified",
       label: r.relativePath,
+      folderHint: path.dirname(r.relativePath),
       displayPath: abs ?? r.relativePath,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `~ rule ${r.id} (${shortHash(r.previousSha256)} -> ${shortHash(r.currentSha256)})`,
+      detailLine: `~ rule ${safe(r.id)} (${shortHash(r.previousSha256)} -> ${shortHash(r.currentSha256)})`,
       subLines: [],
     });
   }
@@ -215,10 +217,11 @@ function buildChangeItems(
       category: "rule",
       action: "added",
       label: r.relativePath,
+      folderHint: path.dirname(r.relativePath),
       displayPath: abs ?? r.relativePath,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `+ rule ${r.id} (${shortHash(r.sha256)})`,
+      detailLine: `+ rule ${safe(r.id)} (${shortHash(r.sha256)})`,
       subLines: [],
     });
   }
@@ -228,10 +231,11 @@ function buildChangeItems(
       category: "rule",
       action: "removed",
       label: r.relativePath,
+      folderHint: path.dirname(r.relativePath),
       displayPath: abs ?? r.relativePath,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `- rule ${r.id} (was ${shortHash(r.sha256)})`,
+      detailLine: `- rule ${safe(r.id)} (was ${shortHash(r.sha256)})`,
       subLines: [],
     });
   }
@@ -249,19 +253,22 @@ function buildChangeItems(
       if (probePaths.length === 0) probePaths.push(abs);
     }
     const subLines: string[] = [
-      ...s.filesAdded.map((f) => `+ ${f.relativePath} (${shortHash(f.sha256)})`),
-      ...s.filesModified.map((f) => `~ ${f.relativePath} (${shortHash(f.previousSha256)} -> ${shortHash(f.currentSha256)})`),
-      ...s.filesRemoved.map((f) => `- ${f.relativePath} (was ${shortHash(f.sha256)})`),
-      ...s.filesUnverifiable.map((f) => `! ${f} (unverifiable)`),
+      ...s.filesAdded.map((f) => `+ ${safe(f.relativePath)} (${shortHash(f.sha256)})`),
+      ...s.filesModified.map(
+        (f) => `~ ${safe(f.relativePath)} (${shortHash(f.previousSha256)} -> ${shortHash(f.currentSha256)})`
+      ),
+      ...s.filesRemoved.map((f) => `- ${safe(f.relativePath)} (was ${shortHash(f.sha256)})`),
+      ...s.filesUnverifiable.map((f) => `! ${safe(f)} (unverifiable)`),
     ];
     items.push({
       category: "skill",
       action: "modified",
       label: s.name,
+      folderHint: s.rootLabel,
       displayPath: abs ?? relSkill,
       absPath: abs,
       mtimeProbePaths: probePaths,
-      detailLine: `~ skill ${s.id} (${shortHash(s.previousFolderHash)} -> ${shortHash(s.currentFolderHash)})`,
+      detailLine: `~ skill ${safe(s.id)} (${shortHash(s.previousFolderHash)} -> ${shortHash(s.currentFolderHash)})`,
       subLines,
     });
   }
@@ -277,10 +284,11 @@ function buildChangeItems(
       category: "skill",
       action: "added",
       label: s.name,
+      folderHint: s.rootLabel,
       displayPath: abs ?? relSkill,
       absPath: abs,
       mtimeProbePaths: probePaths,
-      detailLine: `+ skill ${s.id} (${s.fileCount} file(s), ${shortHash(s.folderHash)})`,
+      detailLine: `+ skill ${safe(s.id)} (${s.fileCount} file(s), ${shortHash(s.folderHash)})`,
       subLines: [],
     });
   }
@@ -291,10 +299,11 @@ function buildChangeItems(
       category: "skill",
       action: "removed",
       label: s.name,
+      folderHint: s.rootLabel,
       displayPath: abs ?? relSkill,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `- skill ${s.id} (was ${shortHash(s.folderHash)})`,
+      detailLine: `- skill ${safe(s.id)} (was ${shortHash(s.folderHash)})`,
       subLines: [],
     });
   }
@@ -305,10 +314,11 @@ function buildChangeItems(
       category: "mcp",
       action: "modified",
       label: m.name,
+      folderHint: m.sourceFile.replace(/\[project\]$/, ""),
       displayPath: abs ?? m.sourceFile,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `~ mcp ${m.id} (changed: ${m.changedFields.join(", ") || "config"}, ${shortHash(m.previousConfigHash)} -> ${shortHash(m.currentConfigHash)})`,
+      detailLine: `~ mcp ${safe(m.id)} (changed: ${m.changedFields.map(safe).join(", ") || "config"}, ${shortHash(m.previousConfigHash)} -> ${shortHash(m.currentConfigHash)})`,
       subLines: [],
     });
   }
@@ -318,10 +328,11 @@ function buildChangeItems(
       category: "mcp",
       action: "added",
       label: m.name,
+      folderHint: m.sourceFile.replace(/\[project\]$/, ""),
       displayPath: abs ?? m.sourceFile,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `+ mcp ${m.id} (${m.transport}, ${shortHash(m.configHash)})`,
+      detailLine: `+ mcp ${safe(m.id)} (${m.transport}, ${shortHash(m.configHash)})`,
       subLines: [],
     });
   }
@@ -331,10 +342,11 @@ function buildChangeItems(
       category: "mcp",
       action: "removed",
       label: m.name,
+      folderHint: m.sourceFile.replace(/\[project\]$/, ""),
       displayPath: abs ?? m.sourceFile,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `- mcp ${m.id} (was ${shortHash(m.configHash)})`,
+      detailLine: `- mcp ${safe(m.id)} (was ${shortHash(m.configHash)})`,
       subLines: [],
     });
   }
@@ -345,10 +357,11 @@ function buildChangeItems(
       category: "hook",
       action: "modified",
       label: h.eventName,
+      folderHint: h.sourceFile.replace(/\[project\]$/, ""),
       displayPath: abs ?? h.sourceFile,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `~ hook ${h.id} (changed: ${h.changedFields.join(", ") || "config"}, ${shortHash(h.previousConfigHash)} -> ${shortHash(h.currentConfigHash)})`,
+      detailLine: `~ hook ${safe(h.id)} (changed: ${h.changedFields.map(safe).join(", ") || "config"}, ${shortHash(h.previousConfigHash)} -> ${shortHash(h.currentConfigHash)})`,
       subLines: [],
     });
   }
@@ -358,10 +371,11 @@ function buildChangeItems(
       category: "hook",
       action: "added",
       label: h.eventName,
+      folderHint: h.sourceFile.replace(/\[project\]$/, ""),
       displayPath: abs ?? h.sourceFile,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `+ hook ${h.id} (event=${h.eventName}, ${shortHash(h.configHash)})`,
+      detailLine: `+ hook ${safe(h.id)} (event=${safe(h.eventName)}, ${shortHash(h.configHash)})`,
       subLines: [],
     });
   }
@@ -371,15 +385,24 @@ function buildChangeItems(
       category: "hook",
       action: "removed",
       label: h.eventName,
+      folderHint: h.sourceFile.replace(/\[project\]$/, ""),
       displayPath: abs ?? h.sourceFile,
       absPath: abs,
       mtimeProbePaths: abs ? [abs] : [],
-      detailLine: `- hook ${h.id} (was ${shortHash(h.configHash)})`,
+      detailLine: `- hook ${safe(h.id)} (was ${shortHash(h.configHash)})`,
       subLines: [],
     });
   }
 
   return items;
+}
+
+function formatItemLabel(item: CheckChangeItem, labelCounts: ReadonlyMap<string, number>): string {
+  const base = safe(item.label);
+  if ((labelCounts.get(item.label) ?? 0) > 1 && item.folderHint) {
+    return `${base} (${safe(item.folderHint)})`;
+  }
+  return base;
 }
 
 function formatUnreadableHint(count: number, lang: CheckLang): string {
@@ -394,6 +417,19 @@ function formatUnreadableHint(count: number, lang: CheckLang): string {
 function formatFirstTimeCounts(report: EnvAuditReport, lang: CheckLang): string[] {
   const total =
     report.skills.length + report.rules.length + report.mcpServers.length + report.hooks.length;
+
+  if (total === 0) {
+    return lang === "es"
+      ? [
+          "Todavía no encontré nada que influya en tus agentes en los lugares que reviso.",
+          "Esto muestra cómo está hoy, no certifica que esté limpio.",
+        ]
+      : [
+          "I didn't find anything that influences your agents in the locations I check yet.",
+          "This shows how things look today; it does not certify they are clean.",
+        ];
+  }
+
   const parts: string[] = [];
 
   if (lang === "es") {
@@ -422,10 +458,7 @@ function formatFirstTimeCounts(report: EnvAuditReport, lang: CheckLang): string[
       total === 1
         ? "Encontré 1 cosa que puede influir en tus agentes:"
         : `Encontré ${total} cosas que pueden influir en tus agentes:`;
-    const lines = [header];
-    if (parts.length > 0) lines.push(`  ${parts.join("   ")}`);
-    lines.push("Esto muestra cómo está hoy, no certifica que esté limpio.");
-    return lines;
+    return [header, `  ${parts.join("   ")}`, "Esto muestra cómo está hoy, no certifica que esté limpio."];
   }
 
   if (report.skills.length > 0) {
@@ -451,10 +484,20 @@ function formatFirstTimeCounts(report: EnvAuditReport, lang: CheckLang): string[
     total === 1
       ? "Found 1 thing that can influence your agents:"
       : `Found ${total} things that can influence your agents:`;
-  const lines = [header];
-  if (parts.length > 0) lines.push(`  ${parts.join("   ")}`);
-  lines.push("This shows how things look today; it does not certify they are clean.");
-  return lines;
+  return [
+    header,
+    `  ${parts.join("   ")}`,
+    "This shows how things look today; it does not certify they are clean.",
+  ];
+}
+
+function countUserScopeItems(report: EnvAuditReport): number {
+  return (
+    report.skills.filter((s) => s.scope === "user").length +
+    report.rules.filter((r) => r.scope === "user").length +
+    report.mcpServers.filter((m) => m.scope === "user").length +
+    report.hooks.filter((h) => h.scope === "user").length
+  );
 }
 
 function formatDetailsBlock(
@@ -466,7 +509,7 @@ function formatDetailsBlock(
   const lines: string[] = [];
   lines.push("");
   lines.push(lang === "es" ? "--- Detalles ---" : "--- Details ---");
-  lines.push(`Project: ${report.projectName} (${report.projectId}) [${report.scopeMode}]`);
+  lines.push(`Project: ${safe(report.projectName)} (${safe(report.projectId)}) [${report.scopeMode}]`);
   lines.push(`Summary: ${shortHash(report.summaryHash)}`);
   lines.push(
     `Memory:  ${report.memory.status} (${report.memory.entryCount} entries, head ${shortHash(report.memory.headHash)}, witness ${report.memory.witnessStatus})`
@@ -488,37 +531,39 @@ function formatDetailsBlock(
     }
   } else if (changes === null) {
     for (const s of report.skills) {
-      lines.push(`  skill  ${s.id} (${s.fileCount} file(s), ${shortHash(s.folderHash)})`);
+      lines.push(`  skill  ${safe(s.id)} (${s.fileCount} file(s), ${shortHash(s.folderHash)})`);
     }
     for (const r of report.rules) {
-      lines.push(`  rule   ${r.id} (${shortHash(r.sha256)})`);
+      lines.push(`  rule   ${safe(r.id)} (${shortHash(r.sha256)})`);
     }
     for (const m of report.mcpServers) {
-      lines.push(`  mcp    ${m.id} (${m.transport}, ${shortHash(m.configHash)})`);
+      lines.push(`  mcp    ${safe(m.id)} (${m.transport}, ${shortHash(m.configHash)})`);
     }
     for (const h of report.hooks) {
-      lines.push(`  hook   ${h.id} (event=${h.eventName}, ${shortHash(h.configHash)})`);
+      lines.push(`  hook   ${safe(h.id)} (event=${safe(h.eventName)}, ${shortHash(h.configHash)})`);
     }
   }
 
   if (report.unverifiable.length > 0) {
     lines.push(lang === "es" ? "No pude revisar:" : "Could not check:");
     for (const u of report.unverifiable) {
-      lines.push(`  ! [${u.reason}] ${u.scope}:${u.path} — ${u.detail}`);
+      lines.push(`  ! [${u.reason}] ${u.scope}:${safe(u.path)} — ${safe(u.detail)}`);
     }
   }
 
   if (report.coverage.unknownConfigs.length > 0) {
     lines.push(lang === "es" ? "Configuraciones fuera de cobertura:" : "Unsupported configs:");
     for (const c of report.coverage.unknownConfigs) {
-      lines.push(`  ? [${c.reason}] ${c.scope}:${c.path} — ${c.message}`);
+      lines.push(`  ? [${c.reason}] ${c.scope}:${safe(c.path)} — ${safe(c.message)}`);
     }
   }
 
   if (report.signals.length > 0) {
     lines.push(lang === "es" ? "Avisos:" : "Notices:");
     for (const sig of report.signals) {
-      lines.push(`  [${sig.severity.toUpperCase()}] ${sig.code} (${sig.subject}): ${sig.message}`);
+      lines.push(
+        `  [${sig.severity.toUpperCase()}] ${safe(sig.code)} (${safe(sig.subject)}): ${safe(sig.message)}`
+      );
     }
   }
 
@@ -610,13 +655,13 @@ export async function runCheck(
     extraRootByLabel.set(path.basename(resolved), resolved);
   }
 
-  // Single scan & read-only ledger inspection up front so that confirming "Sí"
-  // saves the exact state that was displayed to the operator.
+  // Single full scan (project + user) & read-only ledger inspection up front so that
+  // confirming "Sí" saves the exact state displayed to the operator.
   const report = scanEnvironment({
     projectDir: options.projectDir,
     homeDir,
     dataDir: options.dataDir,
-    projectOnly: options.projectOnly,
+    projectOnly: false,
     extraSkillDirs: [...options.extraSkillDirs],
   });
   const projectDir = report.projectDir;
@@ -673,7 +718,7 @@ export async function runCheck(
           ? "No puedo guardar la foto sin testigo (no se saltea la protección):"
           : "Cannot save a snapshot without a witness (protection is not bypassed):"
       );
-      for (const r of witnessCheck.reasons) lines.push(`  - ${r}`);
+      for (const r of witnessCheck.reasons) lines.push(`  - ${safe(r)}`);
       return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
     }
 
@@ -705,8 +750,8 @@ export async function runCheck(
     if (!appended.ok) {
       io.writePreview(
         lang === "es"
-          ? `No se pudo guardar la foto: ${appended.detail}\n`
-          : `Could not save snapshot: ${appended.detail}\n`
+          ? `No se pudo guardar la foto: ${safe(appended.detail)}\n`
+          : `Could not save snapshot: ${safe(appended.detail)}\n`
       );
       return {
         exitCode: appended.status === "refused_altered_snapshot_chain" ? 2 : 1,
@@ -739,8 +784,103 @@ export async function runCheck(
     report
   );
 
-  // NO CHANGES (Rules 3 & 4)
+  const referenceMissingUserScope =
+    selectedRef.scopeMode === "project-only" && report.scopeMode === "project-and-user";
+  const userItemCount = countUserScopeItems(report);
+
+  const saveConfirmedSnapshot = (
+    diffSummary: ReturnType<typeof summarizeDiffForSnapshot> | null,
+    confirmMsgEs: string,
+    confirmMsgEn: string
+  ): CliRunResult => {
+    const payload = buildSnapshotPayload(report, {
+      setsSelectedReference: true,
+      diffFromPrevious: diffSummary,
+    });
+    const appended = appendVerifiedSnapshot(options.dataDir, payload, {
+      allowUnwitnessed: false,
+    });
+    if (!appended.ok) {
+      io.writePreview(
+        lang === "es"
+          ? `No se pudo guardar la foto: ${safe(appended.detail)}\n`
+          : `Could not save snapshot: ${safe(appended.detail)}\n`
+      );
+      return {
+        exitCode: appended.status === "refused_altered_snapshot_chain" ? 2 : 1,
+        stdout: "",
+        stderr: "",
+      };
+    }
+    io.writePreview(lang === "es" ? `${confirmMsgEs}\n` : `${confirmMsgEn}\n`);
+    return { exitCode: 0, stdout: "", stderr: "" };
+  };
+
+  // NO CHANGES IN COMPARED SCOPE
   if (!diff.hasChanges) {
+    // Reference did not include user scope -> explain, NEVER exit 0 for "unchanged",
+    // offer to save a full snapshot (exit 0 if accepted and saved; otherwise exit 3).
+    if (referenceMissingUserScope) {
+      const lines: string[] = [];
+      if (lang === "es") {
+        lines.push(
+          "Sin cambios en el proyecto, pero tu foto de referencia no incluye el alcance de usuario."
+        );
+        lines.push(
+          userItemCount === 1
+            ? "No pude comprobar lo del usuario (hoy encontré 1 cosa en tu carpeta de usuario)."
+            : `No pude comprobar lo del usuario (hoy encontré ${userItemCount} cosas en tu carpeta de usuario).`
+        );
+      } else {
+        lines.push(
+          "No changes in the project, but your reference snapshot does not include user scope."
+        );
+        lines.push(
+          userItemCount === 1
+            ? "I could not verify user-level items (found 1 item in your user directory today)."
+            : `I could not verify user-level items (found ${userItemCount} items in your user directory today).`
+        );
+      }
+      if (unreadableCount > 0) {
+        lines.push(formatUnreadableHint(unreadableCount, lang));
+      }
+      if (options.details) {
+        lines.push(...formatDetailsBlock(report, ledger, [], lang));
+      }
+
+      if (witnessCheck.hasBlocker) {
+        lines.push(
+          lang === "es"
+            ? "No puedo guardar una foto completa sin testigo (no se saltea la protección):"
+            : "Cannot save a full snapshot without a witness (protection is not bypassed):"
+        );
+        for (const r of witnessCheck.reasons) lines.push(`  - ${safe(r)}`);
+        return { exitCode: 3, stdout: `${lines.join("\n")}\n`, stderr: "" };
+      }
+
+      if (!io.isTTY) {
+        return { exitCode: 3, stdout: `${lines.join("\n")}\n`, stderr: "" };
+      }
+
+      io.writePreview(`${lines.join("\n")}\n`);
+      const q =
+        lang === "es"
+          ? "¿Guardo una foto completa (proyecto y usuario) como nueva referencia? [s/N] "
+          : "Save a complete snapshot (project and user) as the new reference? [y/N] ";
+      const answer = await io.prompt(q);
+      if (parseYesNoAnswer(answer, lang) === "yes") {
+        return saveConfirmedSnapshot(
+          summarizeDiffForSnapshot(diff),
+          "Foto completa guardada como nueva referencia (las anteriores se conservan).",
+          "Complete snapshot saved as the new reference (previous snapshots are preserved)."
+        );
+      }
+      io.writePreview(
+        lang === "es" ? "No guardé nada.\n" : "Nothing was saved.\n"
+      );
+      return { exitCode: 3, stdout: "", stderr: "" };
+    }
+
     const incomplete =
       diff.diffStatus === "incomplete_verification" ||
       unreadableCount > 0 ||
@@ -764,7 +904,7 @@ export async function runCheck(
         : "No changes in what I could check, but verification is incomplete:",
     ];
     for (const r of witnessCheck.reasons) {
-      lines.push(`  - ${r}`);
+      lines.push(`  - ${safe(r)}`);
     }
     if (unreadableCount > 0) {
       lines.push(`  - ${formatUnreadableHint(unreadableCount, lang)}`);
@@ -783,6 +923,11 @@ export async function runCheck(
 
   // CHANGES DETECTED (Rules 1, 2a, 2b, 2c, 2d, 6, 7, 8)
   const changes = buildChangeItems(diff, projectDir, homeDir, extraRootByLabel);
+  const labelCounts = new Map<string, number>();
+  for (const c of changes) {
+    labelCounts.set(c.label, (labelCounts.get(c.label) ?? 0) + 1);
+  }
+
   const relTime = formatRelativeTime(selectedRef.createdAt, now(), lang);
   const changeCount = changes.length;
 
@@ -797,10 +942,17 @@ export async function runCheck(
 
   const lines: string[] = [header];
   for (const c of changes) {
-    lines.push(`  ${c.label}   ${humanKind(c, lang)}`);
+    lines.push(`  ${formatItemLabel(c, labelCounts)}   ${humanKind(c, lang)}`);
   }
   if (unreadableCount > 0) {
     lines.push(formatUnreadableHint(unreadableCount, lang));
+  }
+  if (referenceMissingUserScope) {
+    lines.push(
+      lang === "es"
+        ? `Tu foto anterior no incluía el alcance de usuario. Si respondés «Sí», también incorpora por primera vez lo del usuario (${userItemCount} ${userItemCount === 1 ? "cosa" : "cosas"}).`
+        : `Your previous snapshot did not include user scope. Answering "Yes" will also include user-level items for the first time (${userItemCount} ${userItemCount === 1 ? "item" : "items"}).`
+    );
   }
   if (options.details) {
     lines.push(...formatDetailsBlock(report, ledger, changes, lang));
@@ -814,9 +966,9 @@ export async function runCheck(
         ? "No puedo guardar una foto nueva porque falta protección de testigo (no se saltea la protección):"
         : "Cannot save a new snapshot because witness protection is missing (protection is not bypassed):"
     );
-    for (const r of witnessCheck.reasons) lines.push(`  - ${r}`);
+    for (const r of witnessCheck.reasons) lines.push(`  - ${safe(r)}`);
     lines.push(lang === "es" ? "Rutas:" : "Paths:");
-    for (const c of changes) lines.push(`  - ${c.displayPath}`);
+    for (const c of changes) lines.push(`  - ${safe(c.displayPath)}`);
     return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
   }
 
@@ -824,34 +976,6 @@ export async function runCheck(
   if (!io.isTTY) {
     return { exitCode: 1, stdout: `${lines.join("\n")}\n`, stderr: "" };
   }
-
-  const saveConfirmedSnapshot = (): CliRunResult => {
-    const payload = buildSnapshotPayload(report, {
-      setsSelectedReference: true,
-      diffFromPrevious: summarizeDiffForSnapshot(diff),
-    });
-    const appended = appendVerifiedSnapshot(options.dataDir, payload, {
-      allowUnwitnessed: false,
-    });
-    if (!appended.ok) {
-      io.writePreview(
-        lang === "es"
-          ? `No se pudo guardar la foto: ${appended.detail}\n`
-          : `Could not save snapshot: ${appended.detail}\n`
-      );
-      return {
-        exitCode: appended.status === "refused_altered_snapshot_chain" ? 2 : 1,
-        stdout: "",
-        stderr: "",
-      };
-    }
-    io.writePreview(
-      lang === "es"
-        ? "Foto guardada como nueva referencia (las anteriores se conservan).\n"
-        : "Snapshot saved as the new reference (previous snapshots are preserved).\n"
-    );
-    return { exitCode: 0, stdout: "", stderr: "" };
-  };
 
   io.writePreview(`${lines.join("\n")}\n`);
   const promptHeader =
@@ -863,7 +987,11 @@ export async function runCheck(
 
   // Rule 1: Sí -> save exact shown state and promote to reference in one question, exit 0.
   if (parsedFirst === "yes") {
-    return saveConfirmedSnapshot();
+    return saveConfirmedSnapshot(
+      summarizeDiffForSnapshot(diff),
+      "Foto guardada como nueva referencia (las anteriores se conservan).",
+      "Snapshot saved as the new reference (previous snapshots are preserved)."
+    );
   }
 
   // Rule 2a: No -> write nothing, show paths, recommend reviewing before continuing, exit 1.
@@ -874,19 +1002,25 @@ export async function runCheck(
         : "Nothing was saved. Review these paths before continuing to use the agent:",
     ];
     for (const c of changes) {
-      noLines.push(`  - ${c.displayPath}`);
+      noLines.push(`  - ${safe(c.displayPath)}`);
     }
     io.writePreview(`${noLines.join("\n")}\n`);
     return { exitCode: 1, stdout: "", stderr: "" };
   }
 
   // Rule 2b: "No estoy seguro" (also Enter or unrecognized answer) -> write nothing,
-  // show what each change is, path, and mtime if it exists; clarify date is a clue not proof;
-  // never claim who or what caused it; ask ONE more time only.
-  const unsureLines: string[] = [];
+  // reassure, show what each change is, path, and mtime if it exists; clarify date is a clue
+  // not proof; never claim who or what caused it; ask ONE more time only.
+  const unsureLines: string[] = [
+    lang === "es"
+      ? "Es normal. A veces instalar o actualizar algo cambia otros archivos."
+      : "That's normal. Sometimes installing or updating something changes other files.",
+  ];
   for (const c of changes) {
-    unsureLines.push(`  ${c.label} — ${humanKind(c, lang)}`);
-    unsureLines.push(lang === "es" ? `    Ruta: ${c.displayPath}` : `    Path: ${c.displayPath}`);
+    unsureLines.push(`  ${formatItemLabel(c, labelCounts)} — ${humanKind(c, lang)}`);
+    unsureLines.push(
+      lang === "es" ? `    Ruta: ${safe(c.displayPath)}` : `    Path: ${safe(c.displayPath)}`
+    );
     const mtime = probeMtime(c.mtimeProbePaths);
     if (mtime) {
       unsureLines.push(
@@ -903,10 +1037,17 @@ export async function runCheck(
   );
   io.writePreview(`${unsureLines.join("\n")}\n`);
 
-  const secondQuestion = lang === "es" ? "¿Fuiste vos? [s/N] " : "Was this you? [y/N] ";
+  const secondQuestion =
+    lang === "es"
+      ? "¿Lo reconocés ahora? [s] Sí  [Enter] Todavía no: "
+      : "Do you recognize it now? [y] Yes  [Enter] Not yet: ";
   const secondAnswer = await io.prompt(secondQuestion);
   if (parseYesNoAnswer(secondAnswer, lang) === "yes") {
-    return saveConfirmedSnapshot();
+    return saveConfirmedSnapshot(
+      summarizeDiffForSnapshot(diff),
+      "Foto guardada como nueva referencia (las anteriores se conservan).",
+      "Snapshot saved as the new reference (previous snapshots are preserved)."
+    );
   }
 
   // Rule 2c: Change remains pending for next check; nothing recorded about the response.

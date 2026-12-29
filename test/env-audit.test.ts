@@ -1158,7 +1158,7 @@ describe("VMMCP 0.4.0 RC3 — 81-Secret Regression, Strict TOML, PTY Harness & F
   it("supports --version, --help, and rejects unknown subcommands cleanly", () => {
     const ver = runCliSubprocess(["--version"]);
     expect(ver.status).toBe(0);
-    expect(ver.stdout.trim()).toBe("0.4.0");
+    expect(ver.stdout.trim()).toBe("0.4.1");
 
     const help = runCliSubprocess(["--help"]);
     expect(help.status).toBe(0);

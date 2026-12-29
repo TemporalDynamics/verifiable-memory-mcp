@@ -93,11 +93,12 @@ If someone inserts, removes, or reorders entries, the chain breaks.
 
 ## Environment audit & recovery CLI (human-only)
 
-When installing `verifiable-memory-mcp` into an existing agent workspace — whether on an individual workstation or across independent developer machines in a team — four terminal subcommands operate outside MCP (**never exposed as MCP tools**):
+When installing `verifiable-memory-mcp` into an existing agent workspace — whether on an individual workstation or across independent developer machines in a team — five terminal subcommands operate outside MCP (**never exposed as MCP tools**):
 
 | Command | Description |
 |---|---|
-| `verifiable-memory-mcp audit` | Read-only inspection of declared local skills (full folder hashed recursively), rule/instruction files, MCP server configurations (allowlist-only metadata), `settings.json` hooks (allowlist-only metadata), coverage boundaries, unreadable paths, memory integrity state, and advisory signals |
+| `verifiable-memory-mcp check [--details]` | Single-command interactive review ("¿Fuiste vos?" / "Was this you?"): scans project and user scope, shows changes first, lets you confirm (`[s]`/`[y]`), reject (`[n]`), or inspect file paths and modification dates (`[Enter]` — clue, not proof) before deciding. Refuses to bypass missing witnesses and prints localized Spanish/English prompts based on system locale |
+| `verifiable-memory-mcp audit` | Read-only inspection of declared local skills (full folder hashed recursively), rule/instruction files, MCP server configurations (allowlist-only metadata), `settings.json` hooks (allowlist-only metadata), coverage boundaries, unreadable paths, memory integrity state (including a visible `recoveredHistory` field in `--json` when recovered), and advisory signals |
 | `verifiable-memory-mcp snapshot` | Requires an interactive terminal (TTY), previews detected changes against the selected reference, asks for explicit confirmation, and appends an allowlist-only snapshot (`vmmcp.env.snapshot.v1`) to `env-snapshots.db`. Preserves all prior snapshots; does **not** move the selected reference unless `--set-reference` is explicitly passed and confirmed |
 | `verifiable-memory-mcp diff` | Verifies both `memory.db` and `env-snapshots.db` first, always shows how many snapshots exist for the project plus both the selected reference and the latest snapshot, and compares against the selected reference (or an explicit `--baseline <id\|hash>` of the same project) |
 | `verifiable-memory-mcp recover [--from <file> \| --unwitnessed]` | Explicit operator-driven recovery for a `memory.db`/witness discrepancy (interactive TTY + typed confirmation word; see [State Root recovery](#state-root-recovery) below) |
@@ -105,6 +106,10 @@ When installing `verifiable-memory-mcp` into an existing agent workspace — whe
 ### Reproducible example
 
 ```bash
+# Quick human review (first time records a full project + user reference; later asks whether changes were yours)
+npx verifiable-memory-mcp check
+npx verifiable-memory-mcp check --details
+
 # 1. Inspect your current environment without creating or modifying any database
 npx verifiable-memory-mcp audit
 
@@ -124,14 +129,14 @@ npx verifiable-memory-mcp snapshot --set-reference
 npx verifiable-memory-mcp diff --baseline snap_a1b2c3d4
 ```
 
-### `diff` exit codes (with `--exit-code`)
+### `check` and `diff --exit-code` exit codes
 
 | Exit code | Meaning |
 |---|---|
-| `0` | Verified unchanged within declared coverage (`diffStatus: "unchanged"`) |
-| `1` | Environment changes detected (`diffStatus: "changes_detected"`), or missing/mismatched baseline |
+| `0` | Verified unchanged within declared coverage (or, in `check`, confirmed snapshot saved as reference) |
+| `1` | Environment changes detected (not confirmed), missing baseline / non-interactive first run, or changes detected when witness protection is unavailable |
 | `2` | Integrity failure (`memory.db` or `env-snapshots.db` altered / witness mismatch) |
-| `3` | Incomplete verification (`diffStatus: "incomplete_verification"` — unreadable/unverifiable files, malformed configs, or detected unsupported configs prevented confirming absence of changes) |
+| `3` | Incomplete verification (no confirmed changes, but a witness is missing/unavailable, the reference covers less than requested — e.g. `project-only` vs full scope — or unreadable/unsupported configs prevented confirming absence of changes) |
 
 ### Privacy by construction, declared coverage, and explicit limitations
 
@@ -142,7 +147,7 @@ npx verifiable-memory-mcp diff --baseline snap_a1b2c3d4
 - **Unreadable folders/files, malformed configs, external symlinks & partial coverage:** inaccessible directories (such as `chmod 000 ~/.claude` or a locked skill folder) and unreadable files propagate to dependent items as `unverifiable` (never misclassified as deleted). For declared MCP config files, syntax errors, non-object JSON roots (`[]`, `null`, primitives), and invalid `mcpServers`/`env`/`headers`/`args` structures are **never** partially parsed or stored raw: they are reported as `unverifiable` (`parse_error`); malformed entries inside `hooks` or non-standard keys outside those checks are not guaranteed to trigger `parse_error`. Symlinks inside a skill pointing outside the skill root are skipped and reported as `unverifiable` (`symlink_escaped`) rather than hashed as regular skill files. Any `unverifiable` item or detected unsupported config file (e.g. `.mcp.yaml` or unrecognized JSON schema) sets coverage to `partial` and prevents `diff` from claiming `"unchanged"` (exit `3` with `--exit-code`).
 - **Project isolation:** each snapshot is bound to a canonical project ID. `diff` refuses cross-project comparisons (including via `--baseline`).
 - **Honesty boundary:** the first snapshot records *"this is how the environment looked at capture time"*, **not** *"this environment is clean or safe"*.
-- **Not included in `0.4.0`:** centralized multi-team administration or remote policy servers.
+- **Not included in `0.4.1`:** centralized multi-team administration or remote policy servers.
 
 ## Evidence packages and verifier
 
@@ -382,8 +387,9 @@ the database commit and before that removal, leaves the entry saved and the witn
 `SIGHUP` wait for the write in progress to finish; `SIGKILL`, a crash or a power loss do not. In that state:
 
 - writes are refused, and `verify` and `read_verified_snapshot` report the mismatch;
-- `recall` and `export` (also `timeline` and `chain`) return the entries **without any warning**;
-- nothing in their answers says that the history will not be accredited.
+- `recall`, `timeline` and `chain` still return the entries, accompanied by an optional `witnessWarning` field (`witness_mismatch`, `witness_missing` or `witness_unavailable`) using the same single keychain reading;
+- `export` returns the entries **without any warning** (preserving bundle compatibility with the web verifier);
+- nothing in `export` says that the history will not be accredited.
 
 `recover` keeps every entry and sets a new reference. From then on all earlier entries are reported as
 `not_accredited`, including those the old witness covered.

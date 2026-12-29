@@ -486,7 +486,7 @@ export interface RecoveredView {
 }
 
 export interface ReadOnlyWitnessWarning {
-  readonly code: "witness_mismatch";
+  readonly code: "witness_mismatch" | "witness_missing" | "witness_unavailable";
   readonly message: string;
 }
 
@@ -495,10 +495,38 @@ export interface ReadOnlyToolContext {
   readonly witnessWarning: ReadOnlyWitnessWarning | null;
 }
 
+function witnessWarningFor(
+  failure: ConditionalAppendIntegrityStatus | null
+): ReadOnlyWitnessWarning | null {
+  if (failure === "witness_mismatch") {
+    return {
+      code: "witness_mismatch",
+      message:
+        "The OS keychain witness does not match the current memory head. Returned entries may reflect an altered, rolled-back, or unwitnessed state; run verify or recover.",
+    };
+  }
+  if (failure === "witness_missing") {
+    return {
+      code: "witness_missing",
+      message:
+        "No OS keychain witness was found for this memory. Returned entries cannot be checked against an external witness; run verify or recover.",
+    };
+  }
+  if (failure === "witness_unavailable") {
+    return {
+      code: "witness_unavailable",
+      message:
+        "The OS keychain witness is unavailable and could not be read. Returned entries could not be checked against an external witness.",
+    };
+  }
+  return null;
+}
+
 /**
  * Single keychain + SQLite snapshot read for read-only MCP tools (`recall`,
  * `timeline`, `chain`). Uses the same one keychain read (`readKeychainView`)
- * to surface both recovered-history continuity and a `witness_mismatch` warning.
+ * to surface both recovered-history continuity and any witness warning
+ * (`witness_mismatch`, `witness_missing`, or `witness_unavailable`).
  */
 export function readReadOnlyToolContext(keychain: KeychainView = readKeychainView()): ReadOnlyToolContext {
   const database = getDb();
@@ -506,14 +534,7 @@ export function readReadOnlyToolContext(keychain: KeychainView = readKeychainVie
   const head = rows.length ? rows[rows.length - 1]!.entry_hash : null;
 
   const witnessFailure = isStateRootSkipped() ? null : verifyWitnessAgainst(head, keychain);
-  const witnessWarning: ReadOnlyWitnessWarning | null =
-    witnessFailure === "witness_mismatch"
-      ? {
-          code: "witness_mismatch",
-          message:
-            "The OS keychain witness does not match the current memory head. Returned entries may reflect an altered, rolled-back, or unwitnessed state; run verify or recover.",
-        }
-      : null;
+  const witnessWarning = witnessWarningFor(witnessFailure);
 
   const continuity = continuityOf(
     rows.map((r) => ({ content: r.content, entryHash: r.entry_hash })),

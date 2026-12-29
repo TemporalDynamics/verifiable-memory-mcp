@@ -187,13 +187,33 @@ describe("one keychain reading per verification", () => {
     }
   }, 120_000);
 
-  it("recall, timeline, and chain emit witnessWarning on mismatch using the same single keychain reading", async () => {
+  it("recall, timeline, and chain emit distinct witnessWarning codes (mismatch, missing, unavailable) using the same single keychain reading", async () => {
+    // 1. witness_mismatch
     const { m } = await rolledBack(true);
     for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
       armRead(0);
       const ans = run();
       expect(ans.witnessWarning).toMatchObject({ code: "witness_mismatch" });
       expect(keychain.count).toBeLessThanOrEqual(3);
+    }
+
+    // 2. witness_missing
+    const witnessKey = [...keychain.store.keys()].find((k) => k.includes(":state-root-"))!;
+    keychain.store.delete(witnessKey);
+    for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
+      armRead(0);
+      const ans = run();
+      expect(ans.witnessWarning).toMatchObject({ code: "witness_missing" });
+      expect(keychain.count).toBeLessThanOrEqual(3);
+    }
+
+    // 3. witness_unavailable (first keychain read fails)
+    for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
+      armRead(1);
+      const ans = run();
+      armRead(0);
+      expect(ans.witnessWarning).toMatchObject({ code: "witness_unavailable" });
+      expect(keychain.count).toBeLessThanOrEqual(3 * retriesPerRead);
     }
   });
 });
