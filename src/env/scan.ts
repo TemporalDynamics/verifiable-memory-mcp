@@ -2017,7 +2017,7 @@ export function inspectMemoryStateReadOnly(dataDir: string): MemoryStateSummary 
 function recoveryNote(
   rows: ReadonlyArray<{ content: string; entry_hash: string }>,
   known: readonly string[]
-): Pick<MemoryStateSummary, "detail" | "historicalContinuity"> {
+): Pick<MemoryStateSummary, "detail" | "historicalContinuity" | "recoveredHistory"> {
   const base = "Complete hash chain and OS keychain State Root are verified.";
   const continuity = continuityOf(rows.map((r) => ({ content: r.content, entryHash: r.entry_hash })), known);
   if (!continuity) return { detail: base };
@@ -2030,7 +2030,21 @@ function recoveryNote(
       : ".");
   return {
     detail: base + note,
-    ...(history === "no_unaccredited_period" ? {} : { historicalContinuity: history }),
+    ...(history === "no_unaccredited_period"
+      ? {}
+      : {
+          historicalContinuity: history,
+          recoveredHistory: {
+            recovered: true as const,
+            accreditation:
+              history === "recovery_records_missing"
+                ? ("recovery_records_missing" as const)
+                : ("verified_since_recovery_only" as const),
+            accreditedFromSequence: continuity.accreditedFromSequence,
+            recoveryCount: continuity.boundaries.length,
+            missingRecoveryRecords: continuity.missingRecoveryRecords.length,
+          },
+        }),
   };
 }
 
@@ -2347,6 +2361,7 @@ export function scanEnvironment(options: ScanEnvironmentOptions = {}): EnvAuditR
     unverifiable,
     coverage,
     memory,
+    ...(memory.recoveredHistory ? { recoveredHistory: memory.recoveredHistory } : {}),
     signals,
     summaryHash,
   };

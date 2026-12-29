@@ -141,6 +141,14 @@ export type MemoryStateStatus =
   | "unwitnessed"
   | "altered";
 
+export interface RecoveredHistorySummary {
+  readonly recovered: true;
+  readonly accreditation: "verified_since_recovery_only" | "recovery_records_missing";
+  readonly accreditedFromSequence: number;
+  readonly recoveryCount: number;
+  readonly missingRecoveryRecords: number;
+}
+
 export interface MemoryStateSummary {
   readonly status: MemoryStateStatus;
   readonly dbExists: boolean;
@@ -149,6 +157,8 @@ export interface MemoryStateSummary {
   readonly chainValid: boolean | null;
   /** Present only when a recovery leaves part of the history unaccredited. */
   readonly historicalContinuity?: "contains_unaccredited_period" | "recovery_records_missing";
+  /** Visible summary present whenever this memory has recorded recoveries, without altering `status`. */
+  readonly recoveredHistory?: RecoveredHistorySummary;
   readonly witnessStatus:
     | "not_initialized"
     | "empty"
@@ -244,6 +254,8 @@ export interface EnvAuditReport {
   readonly unverifiable: readonly UnverifiableItem[];
   readonly coverage: CoverageReport;
   readonly memory: MemoryStateSummary;
+  /** Top-level visible field in `audit --json` when memory history contains recoveries (without changing `memory.status`). */
+  readonly recoveredHistory?: RecoveredHistorySummary;
   readonly snapshotLedger?: SnapshotLedgerSummary;
   readonly signals: readonly AdvisorySignal[];
   readonly summaryHash: string;

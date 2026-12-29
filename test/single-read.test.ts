@@ -66,12 +66,18 @@ async function load() {
   const { recover } = await import("../src/recovery.js");
   const { remember } = await import("../src/tools/remember.js");
   const { verify } = await import("../src/tools/verify.js");
+  const { recall } = await import("../src/tools/recall.js");
+  const { timeline } = await import("../src/tools/timeline.js");
+  const { chainData } = await import("../src/tools/chain.js");
   const { inspectMemoryStateReadOnly } = await import("../src/env/scan.js");
   return {
     db,
     recover,
     write: (content: string) => JSON.parse((remember({ content }).content[0] as { text: string }).text),
     check: (id: string) => JSON.parse((verify({ id }).content[0] as { text: string }).text),
+    recall: (query: string) => JSON.parse((recall({ query }).content[0] as { text: string }).text),
+    timeline: () => JSON.parse((timeline({}).content[0] as { text: string }).text),
+    chain: () => JSON.parse((chainData({}).content[0] as { text: string }).text),
     snapshot: () => db.readVerifiedSnapshot() as any,
     audit: () => inspectMemoryStateReadOnly(dir) as any,
   };
@@ -180,4 +186,34 @@ describe("one keychain reading per verification", () => {
       if (rows().length > before) expect(rows().at(-1)!.content, `read ${n} of ${total} failed`).toContain(recovery);
     }
   }, 120_000);
+
+  it("recall, timeline, and chain emit distinct witnessWarning codes (mismatch, missing, unavailable) using the same single keychain reading", async () => {
+    // 1. witness_mismatch
+    const { m } = await rolledBack(true);
+    for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
+      armRead(0);
+      const ans = run();
+      expect(ans.witnessWarning).toMatchObject({ code: "witness_mismatch" });
+      expect(keychain.count).toBeLessThanOrEqual(3);
+    }
+
+    // 2. witness_missing
+    const witnessKey = [...keychain.store.keys()].find((k) => k.includes(":state-root-"))!;
+    keychain.store.delete(witnessKey);
+    for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
+      armRead(0);
+      const ans = run();
+      expect(ans.witnessWarning).toMatchObject({ code: "witness_missing" });
+      expect(keychain.count).toBeLessThanOrEqual(isLinux ? 4 : 3);
+    }
+
+    // 3. witness_unavailable (first keychain read fails)
+    for (const run of [() => m.recall("one"), () => m.timeline(), () => m.chain()]) {
+      armRead(1);
+      const ans = run();
+      armRead(0);
+      expect(ans.witnessWarning).toMatchObject({ code: "witness_unavailable" });
+      expect(keychain.count).toBeLessThanOrEqual(3 * retriesPerRead);
+    }
+  });
 });

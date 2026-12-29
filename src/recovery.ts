@@ -21,6 +21,7 @@ import {
   type ChainRow,
 } from "./db.js";
 import { BoundaryKind, BoundaryRecord, parseBoundary } from "./trust.js";
+import { sanitizeForTerminal as safe } from "./cli/terminal-safe.js";
 
 export interface RecoveryIo {
   readonly isTTY: boolean;
@@ -84,11 +85,11 @@ function fingerprint(a: Assessment): string {
 
 function describe(a: Assessment): string {
   return [
-    `Memory:            ${dbPath()}`,
+    `Memory:            ${safe(dbPath())}`,
     `Entries:           ${a.rows.length}`,
-    `History head:      ${a.head ?? "(empty)"}`,
-    `Witness:           ${a.state === "unavailable" ? "(unreadable)" : (a.witness ?? "(none)")}`,
-    `Finding:           ${a.reason}`,
+    `History head:      ${safe(a.head ?? "(empty)")}`,
+    `Witness:           ${a.state === "unavailable" ? "(unreadable)" : safe(a.witness ?? "(none)")}`,
+    `Finding:           ${safe(a.reason)}`,
     `Earlier recoveries: ${a.recoveries.length}`,
     "Scope:             memory.db only; env-snapshots.db is neither checked nor changed",
     "",
@@ -162,7 +163,7 @@ export async function recover(
     return 1;
   }
   if (!existsSync(dbPath())) {
-    io.write(`No memory at ${dbPath()}; nothing to recover.\n`);
+    io.write(`No memory at ${safe(dbPath())}; nothing to recover.\n`);
     return 1;
   }
   const seen = assess();
@@ -217,7 +218,7 @@ function interrupted(a: Assessment): boolean {
 async function complete(io: RecoveryIo, seen: Assessment): Promise<number> {
   const record = parseBoundary(seen.rows.at(-1)!.content)!;
   io.write(
-    `A "${record.kind}" recovery was recorded on ${record.atLocal} but the witness was never updated.\n` +
+    `A "${safe(record.kind)}" recovery was recorded on ${safe(record.atLocal)} but the witness was never updated.\n` +
       "Completing it updates the witness only; it accredits nothing the record does not.\n"
   );
   if (!(await confirm(io, "complete"))) return cancelled(io);
@@ -241,7 +242,7 @@ async function restore(io: RecoveryIo, seen: Assessment, from: string): Promise<
     source = new Database(path.resolve(from), { readonly: true, fileMustExist: true });
     ({ rows, intact } = readChain(source));
   } catch (error) {
-    io.write(`Cannot read ${from}: ${error instanceof Error ? error.message : String(error)}\n`);
+    io.write(`Cannot read ${safe(from)}: ${safe(error instanceof Error ? error.message : String(error))}\n`);
     return 2;
   } finally {
     source?.close();
@@ -296,7 +297,7 @@ function cancelled(io: RecoveryIo): number {
 }
 
 function finish(io: RecoveryIo, result: { entryHash: string; witnessed: boolean; logged: boolean }, dir: string): number {
-  io.write(`Previous state preserved in: ${dir}\nRecovery recorded as entry ${result.entryHash}\n`);
+  io.write(`Previous state preserved in: ${safe(dir)}\nRecovery recorded as entry ${safe(result.entryHash)}\n`);
   if (!result.witnessed) {
     io.write("The record was written but the witness could NOT be updated. Run recover again.\n");
     return 2;

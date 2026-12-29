@@ -19,12 +19,15 @@ import {
   summarizeSnapshotLedgerForProject,
 } from "../env/store.js";
 import { EnvAuditReport, EnvDiffReport, SnapshotDiffSummary } from "../env/types.js";
+import { runCheck } from "./check.js";
+import { sanitizeForTerminal as safe } from "./terminal-safe.js";
 
-export type CliCommandName = "audit" | "snapshot" | "diff" | "help" | "version";
+export type CliCommandName = "check" | "audit" | "snapshot" | "diff" | "help" | "version";
 
 export interface CliParsedArgs {
   readonly command: CliCommandName;
   readonly json: boolean;
+  readonly details: boolean;
   readonly exitCodeOnDiff: boolean;
   readonly projectOnly: boolean;
   readonly allowUnwitnessed: boolean;
@@ -51,6 +54,7 @@ export interface CliInteractiveIo {
 const SKIP_STATE_ROOT = "VMCP_SKIP_STATE_ROOT";
 
 const RECOGNIZED_CLI_TOKENS = new Set([
+  "check",
   "audit",
   "snapshot",
   "diff",
@@ -73,6 +77,7 @@ export function formatHelpText(): string {
     "",
     "Usage:",
     "  verifiable-memory-mcp                     Start the MCP server over stdio (8 agent tools)",
+    "  verifiable-memory-mcp check [options]     Review what changed around your agents and confirm whether it was you",
     "  verifiable-memory-mcp audit [options]     Inspect skills, rules, MCP servers, hooks, coverage, and memory state (read-only)",
     "  verifiable-memory-mcp snapshot [options]  Interactively confirm and append a privacy-by-construction snapshot to env-snapshots.db",
     "  verifiable-memory-mcp diff [options]      Compare current environment against the selected reference snapshot for this project",
@@ -81,6 +86,7 @@ export function formatHelpText(): string {
     "                                            uses VMCP_DATA_DIR; typed confirmation is not human authentication)",
     "",
     "Options:",
+    "  --details              (check only) Show notices, hashes, unverifiable items, and full details",
     "  --json                 Emit machine-readable JSON output",
     "  --project <dir>        Project directory to scan (default: current working directory)",
     "  --project-only         Scan only the project directory (skip user home directory)",
@@ -107,6 +113,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
     return {
       command: "help",
       json: false,
+      details: false,
       exitCodeOnDiff: false,
       projectOnly: false,
       allowUnwitnessed: false,
@@ -118,6 +125,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
     return {
       command: "version",
       json: false,
+      details: false,
       exitCodeOnDiff: false,
       projectOnly: false,
       allowUnwitnessed: false,
@@ -125,11 +133,12 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
       extraSkillDirs: [],
     };
   }
-  if (first !== "audit" && first !== "snapshot" && first !== "diff") {
+  if (first !== "check" && first !== "audit" && first !== "snapshot" && first !== "diff") {
     return { error: `Unknown command: ${first}` };
   }
 
   let json = false;
+  let details = false;
   let exitCodeOnDiff = false;
   let projectOnly = false;
   let allowUnwitnessed = false;
@@ -142,8 +151,21 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
 
   for (let i = 1; i < argv.length; i++) {
     const arg = argv[i]!;
+    if (
+      first === "check" &&
+      (arg === "--project-only" ||
+        arg === "--json" ||
+        arg === "--baseline" ||
+        arg === "--set-reference" ||
+        arg === "--exit-code" ||
+        arg === "--allow-unwitnessed")
+    ) {
+      return { error: `Option ${arg} is not supported by check` };
+    }
     if (arg === "--json") {
       json = true;
+    } else if (arg === "--details") {
+      details = true;
     } else if (arg === "--exit-code") {
       exitCodeOnDiff = true;
     } else if (arg === "--project-only") {
@@ -156,6 +178,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
       return {
         command: "help",
         json: false,
+        details: false,
         exitCodeOnDiff: false,
         projectOnly: false,
         allowUnwitnessed: false,
@@ -190,6 +213,7 @@ export function parseCliArgs(argv: readonly string[]): CliParsedArgs | { error: 
   return {
     command: first,
     json,
+    details,
     exitCodeOnDiff,
     projectOnly,
     allowUnwitnessed,
@@ -225,44 +249,44 @@ function formatDiffStatusLabel(diff: EnvDiffReport): string {
 function formatMcpServerLine(m: EnvAuditReport["mcpServers"][number]): string {
   const target =
     m.executableBasename !== null
-      ? `${m.executableBasename} (${m.argCount} arg(s) omitted)`
+      ? `${safe(m.executableBasename)} (${m.argCount} arg(s) omitted)`
       : m.urlHost !== null
-        ? `${m.urlScheme ?? "url"}://${m.urlHost}${m.urlPort ? `:${m.urlPort}` : ""}`
+        ? `${m.urlScheme ?? "url"}://${safe(m.urlHost)}${m.urlPort ? `:${m.urlPort}` : ""}`
         : "unknown";
-  const envInfo = m.envKeys.length > 0 ? `, env keys: ${m.envKeys.join(",")}` : "";
-  const hdrInfo = m.headerKeys.length > 0 ? `, header keys: ${m.headerKeys.join(",")}` : "";
+  const envInfo = m.envKeys.length > 0 ? `, env keys: ${m.envKeys.map(safe).join(",")}` : "";
+  const hdrInfo = m.headerKeys.length > 0 ? `, header keys: ${m.headerKeys.map(safe).join(",")}` : "";
   const disabledInfo = m.disabled ? " [DISABLED]" : "";
-  return `  - ${m.id}  [${m.transport}: ${target}${envInfo}${hdrInfo}, hash ${shortHash(m.configHash)}]${disabledInfo}`;
+  return `  - ${safe(m.id)}  [${m.transport}: ${target}${envInfo}${hdrInfo}, hash ${shortHash(m.configHash)}]${disabledInfo}`;
 }
 
 function formatAuditHuman(report: EnvAuditReport): string {
   const lines: string[] = [];
   lines.push(`VMMCP Environment Audit (v${VERSION})`);
-  lines.push(`Captured:   ${report.capturedAt}`);
-  lines.push(`Project:    ${report.projectName} (${report.projectId}) [${report.scopeMode}]`);
+  lines.push(`Captured:   ${safe(report.capturedAt)}`);
+  lines.push(`Project:    ${safe(report.projectName)} (${safe(report.projectId)}) [${report.scopeMode}]`);
   lines.push(`Summary:    ${shortHash(report.summaryHash)} (allowlisted metadata & hashes only; sensitive fields excluded by design)`);
   lines.push(
     `Coverage:   ${formatCoverageLabel(report.coverage.status)} (${report.unverifiable.length} unverifiable, ${report.coverage.unknownConfigs.length} unsupported config(s))`
   );
-  lines.push(`Note:       ${report.disclaimer}`);
+  lines.push(`Note:       ${safe(report.disclaimer)}`);
   lines.push("");
 
   lines.push(
     `Memory: ${report.memory.status.toUpperCase()}${report.memory.historicalContinuity ? " SINCE RECOVERY ONLY" : ""} (${report.memory.entryCount} entries, head ${shortHash(report.memory.headHash)}, witness ${report.memory.witnessStatus})`
   );
-  lines.push(`  ${report.memory.detail}`);
+  lines.push(`  ${safe(report.memory.detail)}`);
   if (report.snapshotLedger) {
     lines.push(
       `Snapshots: ${report.snapshotLedger.status.toUpperCase()} (${report.snapshotLedger.projectSnapshots} for this project, ${report.snapshotLedger.totalSnapshots} total)`
     );
     if (report.snapshotLedger.selectedReferenceSnapshotId) {
       lines.push(
-        `  Selected reference: ${report.snapshotLedger.selectedReferenceSnapshotId} (${shortHash(report.snapshotLedger.selectedReferenceSnapshotHash)}) at ${report.snapshotLedger.selectedReferenceCapturedAt}`
+        `  Selected reference: ${safe(report.snapshotLedger.selectedReferenceSnapshotId)} (${shortHash(report.snapshotLedger.selectedReferenceSnapshotHash)}) at ${safe(report.snapshotLedger.selectedReferenceCapturedAt ?? "")}`
       );
     }
     if (report.snapshotLedger.latestProjectSnapshotId) {
       lines.push(
-        `  Latest snapshot:    ${report.snapshotLedger.latestProjectSnapshotId} (${shortHash(report.snapshotLedger.latestProjectSnapshotHash)}) at ${report.snapshotLedger.latestProjectCapturedAt}`
+        `  Latest snapshot:    ${safe(report.snapshotLedger.latestProjectSnapshotId)} (${shortHash(report.snapshotLedger.latestProjectSnapshotHash)}) at ${safe(report.snapshotLedger.latestProjectCapturedAt ?? "")}`
       );
     }
   }
@@ -276,7 +300,7 @@ function formatAuditHuman(report: EnvAuditReport): string {
       const unreadableNote =
         s.unreadableFiles.length > 0 ? `, ${s.unreadableFiles.length} unverifiable` : "";
       lines.push(
-        `  - ${s.id}  [${s.fileCount} file(s), ${s.totalBytes} B, folder ${shortHash(s.folderHash)}${unreadableNote}]`
+        `  - ${safe(s.id)}  [${s.fileCount} file(s), ${s.totalBytes} B, folder ${shortHash(s.folderHash)}${unreadableNote}]`
       );
     }
   }
@@ -287,7 +311,7 @@ function formatAuditHuman(report: EnvAuditReport): string {
     lines.push("  (none found)");
   } else {
     for (const r of report.rules) {
-      lines.push(`  - ${r.id}  [${r.size} B, sha256 ${shortHash(r.sha256)}]`);
+      lines.push(`  - ${safe(r.id)}  [${r.size} B, sha256 ${shortHash(r.sha256)}]`);
     }
   }
   lines.push("");
@@ -307,9 +331,9 @@ function formatAuditHuman(report: EnvAuditReport): string {
     lines.push("  (none found)");
   } else {
     for (const h of report.hooks) {
-      const matcherInfo = h.matcher ? ` matcher=${h.matcher}` : "";
+      const matcherInfo = h.matcher ? ` matcher=${safe(h.matcher)}` : "";
       lines.push(
-        `  - ${h.id}  [event=${h.eventName}${matcherInfo}, handlers=${h.handlerCount} (${h.handlerTypes.join(",")}), hash ${shortHash(h.configHash)}]`
+        `  - ${safe(h.id)}  [event=${safe(h.eventName)}${matcherInfo}, handlers=${h.handlerCount} (${h.handlerTypes.join(",")}), hash ${shortHash(h.configHash)}]`
       );
     }
   }
@@ -318,7 +342,7 @@ function formatAuditHuman(report: EnvAuditReport): string {
     lines.push("");
     lines.push(`Unverifiable Items (${report.unverifiable.length}):`);
     for (const u of report.unverifiable) {
-      lines.push(`  ! [${u.reason}] ${u.scope}:${u.path} — ${u.detail}`);
+      lines.push(`  ! [${u.reason}] ${u.scope}:${safe(u.path)} — ${safe(u.detail)}`);
     }
   }
 
@@ -326,7 +350,7 @@ function formatAuditHuman(report: EnvAuditReport): string {
     lines.push("");
     lines.push(`Coverage Boundaries / Unknown Configs (${report.coverage.unknownConfigs.length}):`);
     for (const c of report.coverage.unknownConfigs) {
-      lines.push(`  ? [${c.reason}] ${c.scope}:${c.path} — ${c.message}`);
+      lines.push(`  ? [${c.reason}] ${c.scope}:${safe(c.path)} — ${safe(c.message)}`);
     }
   }
 
@@ -334,7 +358,7 @@ function formatAuditHuman(report: EnvAuditReport): string {
     lines.push("");
     lines.push(`Advisory Signals (${report.signals.length}):`);
     for (const sig of report.signals) {
-      lines.push(`  [${sig.severity.toUpperCase()}] ${sig.code} (${sig.subject}): ${sig.message}`);
+      lines.push(`  [${sig.severity.toUpperCase()}] ${safe(sig.code)} (${safe(sig.subject)}): ${safe(sig.message)}`);
     }
   }
 
@@ -348,27 +372,27 @@ function formatDiffDetailsLines(diff: EnvDiffReport): string[] {
     `Skills: +${diff.skills.added.length} added, ~${diff.skills.modified.length} modified, -${diff.skills.removed.length} removed, !${diff.skills.unverifiable.length} unverifiable`
   );
   for (const s of diff.skills.added) {
-    lines.push(`  + ${s.id} (${s.fileCount} file(s), folder ${shortHash(s.folderHash)})`);
+    lines.push(`  + ${safe(s.id)} (${s.fileCount} file(s), folder ${shortHash(s.folderHash)})`);
   }
   for (const s of diff.skills.removed) {
-    lines.push(`  - ${s.id} (was ${shortHash(s.folderHash)})`);
+    lines.push(`  - ${safe(s.id)} (was ${shortHash(s.folderHash)})`);
   }
   for (const s of diff.skills.unverifiable) {
-    lines.push(`  ! ${s.id} (unverifiable / unreadable now)`);
+    lines.push(`  ! ${safe(s.id)} (unverifiable / unreadable now)`);
   }
   for (const s of diff.skills.modified) {
-    lines.push(`  ~ ${s.id} (${shortHash(s.previousFolderHash)} -> ${shortHash(s.currentFolderHash)})`);
+    lines.push(`  ~ ${safe(s.id)} (${shortHash(s.previousFolderHash)} -> ${shortHash(s.currentFolderHash)})`);
     for (const f of s.filesAdded) {
-      lines.push(`      + ${f.relativePath} (${f.size} B, ${shortHash(f.sha256)})`);
+      lines.push(`      + ${safe(f.relativePath)} (${f.size} B, ${shortHash(f.sha256)})`);
     }
     for (const f of s.filesModified) {
-      lines.push(`      ~ ${f.relativePath} (${shortHash(f.previousSha256)} -> ${shortHash(f.currentSha256)})`);
+      lines.push(`      ~ ${safe(f.relativePath)} (${shortHash(f.previousSha256)} -> ${shortHash(f.currentSha256)})`);
     }
     for (const f of s.filesRemoved) {
-      lines.push(`      - ${f.relativePath} (was ${shortHash(f.sha256)})`);
+      lines.push(`      - ${safe(f.relativePath)} (was ${shortHash(f.sha256)})`);
     }
     for (const f of s.filesUnverifiable) {
-      lines.push(`      ! ${f} (unverifiable / unreadable)`);
+      lines.push(`      ! ${safe(f)} (unverifiable / unreadable)`);
     }
   }
   lines.push("");
@@ -377,16 +401,16 @@ function formatDiffDetailsLines(diff: EnvDiffReport): string[] {
     `Rules: +${diff.rules.added.length} added, ~${diff.rules.modified.length} modified, -${diff.rules.removed.length} removed, !${diff.rules.unverifiable.length} unverifiable`
   );
   for (const r of diff.rules.added) {
-    lines.push(`  + ${r.id} (${shortHash(r.sha256)})`);
+    lines.push(`  + ${safe(r.id)} (${shortHash(r.sha256)})`);
   }
   for (const r of diff.rules.modified) {
-    lines.push(`  ~ ${r.id} (${shortHash(r.previousSha256)} -> ${shortHash(r.currentSha256)})`);
+    lines.push(`  ~ ${safe(r.id)} (${shortHash(r.previousSha256)} -> ${shortHash(r.currentSha256)})`);
   }
   for (const r of diff.rules.removed) {
-    lines.push(`  - ${r.id} (was ${shortHash(r.sha256)})`);
+    lines.push(`  - ${safe(r.id)} (was ${shortHash(r.sha256)})`);
   }
   for (const r of diff.rules.unverifiable) {
-    lines.push(`  ! ${r.id} (unverifiable / unreadable now)`);
+    lines.push(`  ! ${safe(r.id)} (unverifiable / unreadable now)`);
   }
   lines.push("");
 
@@ -394,18 +418,18 @@ function formatDiffDetailsLines(diff: EnvDiffReport): string[] {
     `MCP Servers: +${diff.mcpServers.added.length} added, ~${diff.mcpServers.modified.length} modified, -${diff.mcpServers.removed.length} removed, !${diff.mcpServers.unverifiable.length} unverifiable`
   );
   for (const m of diff.mcpServers.added) {
-    lines.push(`  + ${m.id} (${m.transport}, ${shortHash(m.configHash)})`);
+    lines.push(`  + ${safe(m.id)} (${m.transport}, ${shortHash(m.configHash)})`);
   }
   for (const m of diff.mcpServers.modified) {
     lines.push(
-      `  ~ ${m.id} (changed: ${m.changedFields.join(", ") || "config"}, ${shortHash(m.previousConfigHash)} -> ${shortHash(m.currentConfigHash)})`
+      `  ~ ${safe(m.id)} (changed: ${m.changedFields.map(safe).join(", ") || "config"}, ${shortHash(m.previousConfigHash)} -> ${shortHash(m.currentConfigHash)})`
     );
   }
   for (const m of diff.mcpServers.removed) {
-    lines.push(`  - ${m.id} (was ${shortHash(m.configHash)})`);
+    lines.push(`  - ${safe(m.id)} (was ${shortHash(m.configHash)})`);
   }
   for (const m of diff.mcpServers.unverifiable) {
-    lines.push(`  ! ${m.id} (config unverifiable / unreadable now)`);
+    lines.push(`  ! ${safe(m.id)} (config unverifiable / unreadable now)`);
   }
   lines.push("");
 
@@ -413,18 +437,18 @@ function formatDiffDetailsLines(diff: EnvDiffReport): string[] {
     `Hooks: +${diff.hooks.added.length} added, ~${diff.hooks.modified.length} modified, -${diff.hooks.removed.length} removed, !${diff.hooks.unverifiable.length} unverifiable`
   );
   for (const h of diff.hooks.added) {
-    lines.push(`  + ${h.id} (event=${h.eventName}, ${shortHash(h.configHash)})`);
+    lines.push(`  + ${safe(h.id)} (event=${safe(h.eventName)}, ${shortHash(h.configHash)})`);
   }
   for (const h of diff.hooks.modified) {
     lines.push(
-      `  ~ ${h.id} (changed: ${h.changedFields.join(", ") || "config"}, ${shortHash(h.previousConfigHash)} -> ${shortHash(h.currentConfigHash)})`
+      `  ~ ${safe(h.id)} (changed: ${h.changedFields.map(safe).join(", ") || "config"}, ${shortHash(h.previousConfigHash)} -> ${shortHash(h.currentConfigHash)})`
     );
   }
   for (const h of diff.hooks.removed) {
-    lines.push(`  - ${h.id} (was ${shortHash(h.configHash)})`);
+    lines.push(`  - ${safe(h.id)} (was ${shortHash(h.configHash)})`);
   }
   for (const h of diff.hooks.unverifiable) {
-    lines.push(`  ! ${h.id} (config unverifiable / unreadable now)`);
+    lines.push(`  ! ${safe(h.id)} (config unverifiable / unreadable now)`);
   }
 
   return lines;
@@ -433,16 +457,16 @@ function formatDiffDetailsLines(diff: EnvDiffReport): string[] {
 function formatDiffHuman(diff: EnvDiffReport): string {
   const lines: string[] = [];
   lines.push(`VMMCP Environment Diff (v${VERSION})`);
-  lines.push(`Project:    ${diff.projectName} (${diff.projectId})`);
+  lines.push(`Project:    ${safe(diff.projectName)} (${safe(diff.projectId)})`);
   lines.push(`Snapshots:  ${diff.totalProjectSnapshots} recorded for this project`);
   lines.push(
-    `Reference:  ${diff.selectedReferenceSnapshotId} (${diff.selectedReferenceCapturedAt}) [selected reference]`
+    `Reference:  ${safe(diff.selectedReferenceSnapshotId)} (${safe(diff.selectedReferenceCapturedAt)}) [selected reference]`
   );
-  lines.push(`Latest:     ${diff.latestSnapshotId} (${diff.latestSnapshotCapturedAt})`);
+  lines.push(`Latest:     ${safe(diff.latestSnapshotId)} (${safe(diff.latestSnapshotCapturedAt)})`);
   lines.push(
-    `Comparing:  ${diff.baselineSnapshotId} (${shortHash(diff.baselineSnapshotHash)}) [${diff.baselineSource}]`
+    `Comparing:  ${safe(diff.baselineSnapshotId)} (${shortHash(diff.baselineSnapshotHash)}) [${diff.baselineSource}]`
   );
-  lines.push(`Current:    ${diff.currentCapturedAt}`);
+  lines.push(`Current:    ${safe(diff.currentCapturedAt)}`);
   lines.push(
     `Scopes:     compared [${diff.comparedScopes.join(", ")}]${diff.skippedScopes.length > 0 ? ` (skipped: ${diff.skippedScopes.join(", ")})` : ""}`
   );
@@ -461,7 +485,7 @@ function formatDiffHuman(diff: EnvDiffReport): string {
     lines.push("");
     lines.push(`Unverifiable Items (${diff.unverifiable.length}):`);
     for (const u of diff.unverifiable) {
-      lines.push(`  ! [${u.reason}] ${u.scope}:${u.path} — ${u.detail}`);
+      lines.push(`  ! [${u.reason}] ${u.scope}:${safe(u.path)} — ${safe(u.detail)}`);
     }
   }
 
@@ -469,7 +493,7 @@ function formatDiffHuman(diff: EnvDiffReport): string {
     lines.push("");
     lines.push(`Coverage Boundaries / Unknown Configs (${diff.coverage.unknownConfigs.length}):`);
     for (const c of diff.coverage.unknownConfigs) {
-      lines.push(`  ? [${c.reason}] ${c.scope}:${c.path} — ${c.message}`);
+      lines.push(`  ? [${c.reason}] ${c.scope}:${safe(c.path)} — ${safe(c.message)}`);
     }
   }
 
@@ -477,7 +501,7 @@ function formatDiffHuman(diff: EnvDiffReport): string {
     lines.push("");
     lines.push(`Current Advisory Signals (${diff.currentSignals.length}):`);
     for (const sig of diff.currentSignals) {
-      lines.push(`  [${sig.severity.toUpperCase()}] ${sig.code} (${sig.subject}): ${sig.message}`);
+      lines.push(`  [${sig.severity.toUpperCase()}] ${safe(sig.code)} (${safe(sig.subject)}): ${safe(sig.message)}`);
     }
   }
 
@@ -518,7 +542,7 @@ function isAffirmative(answer: string): boolean {
 }
 
 async function runRecover(args: readonly string[], customIo?: CliInteractiveIo): Promise<CliRunResult> {
-  const fail = (message: string): CliRunResult => ({ exitCode: 1, stdout: "", stderr: `Error: ${message}\n` });
+  const fail = (message: string): CliRunResult => ({ exitCode: 1, stdout: "", stderr: `Error: ${safe(message)}\n` });
   let from: string | undefined;
   let unwitnessed = false;
   for (let i = 0; i < args.length; i++) {
@@ -551,7 +575,7 @@ export async function runCli(
     return {
       exitCode: 1,
       stdout: "",
-      stderr: `Error: ${parsed.error}\n\n${formatHelpText()}\n`,
+      stderr: `Error: ${safe(parsed.error)}\n\n${formatHelpText()}\n`,
     };
   }
 
@@ -563,6 +587,20 @@ export async function runCli(
   }
 
   const dataDir = resolveDataDir(parsed);
+
+  if (parsed.command === "check") {
+    const io = customIo ?? createDefaultInteractiveIo(false);
+    return runCheck(
+      {
+        projectDir: parsed.projectDir,
+        homeDir: parsed.homeDir,
+        dataDir,
+        extraSkillDirs: parsed.extraSkillDirs,
+        details: parsed.details,
+      },
+      io
+    );
+  }
 
   if (parsed.command === "audit") {
     const baseReport = scanEnvironment({
@@ -606,7 +644,7 @@ export async function runCli(
       return {
         exitCode: 2,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${errorObj.message}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\n`,
       };
     }
 
@@ -630,7 +668,7 @@ export async function runCli(
       return {
         exitCode: 2,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${errorObj.message}\nDetail: ${report.memory.detail}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\nDetail: ${safe(report.memory.detail)}\n`,
       };
     }
 
@@ -651,7 +689,7 @@ export async function runCli(
       return {
         exitCode: 2,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${errorObj.message}\nDetail: ${report.memory.detail}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\nDetail: ${safe(report.memory.detail)}\n`,
       };
     }
 
@@ -667,7 +705,7 @@ export async function runCli(
       return {
         exitCode: 2,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${errorObj.message}\nDetail: ${ledger.detail}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\nDetail: ${safe(ledger.detail)}\n`,
       };
     }
 
@@ -701,7 +739,7 @@ export async function runCli(
 
     // Show exact changes BEFORE asking for confirmation
     const previewLines: string[] = [];
-    previewLines.push(`Snapshot preview for project "${report.projectName}" (${report.projectId}) [${report.scopeMode}]:`);
+    previewLines.push(`Snapshot preview for project "${safe(report.projectName)}" (${safe(report.projectId)}) [${report.scopeMode}]:`);
     previewLines.push(
       `  Summary: ${report.skills.length} skill(s), ${report.rules.length} rule file(s), ${report.mcpServers.length} MCP server(s), ${report.hooks.length} hook(s), ${report.unverifiable.length} unverifiable`
     );
@@ -709,7 +747,7 @@ export async function runCli(
     previewLines.push(`  Existing snapshots for this project: ${projectSnapshots.length}`);
     if (previewDiff && selectedRef) {
       previewLines.push(
-        `  Changes vs selected reference ${selectedRef.id} (${selectedRef.createdAt}): ${formatDiffStatusLabel(previewDiff)}`
+        `  Changes vs selected reference ${safe(selectedRef.id)} (${safe(selectedRef.createdAt)}): ${formatDiffStatusLabel(previewDiff)}`
       );
       previewLines.push(...formatDiffDetailsLines(previewDiff).map((l) => `  ${l}`));
       if (willSetReference) {
@@ -718,7 +756,7 @@ export async function runCli(
         );
       } else {
         previewLines.push(
-          `  Reference policy: selected reference ${selectedRef.id} will REMAIN active (new snapshot is archived alongside it; pass --set-reference to move the reference).`
+          `  Reference policy: selected reference ${safe(selectedRef.id)} will REMAIN active (new snapshot is archived alongside it; pass --set-reference to move the reference).`
         );
       }
     } else {
@@ -731,8 +769,8 @@ export async function runCli(
 
     const answer1 = await io.prompt(
       isFirstForProject
-        ? `Record initial reference snapshot for "${report.projectName}"? [y/N]: `
-        : `Record new snapshot for "${report.projectName}" (prior snapshots are preserved)? [y/N]: `
+        ? `Record initial reference snapshot for "${safe(report.projectName)}"? [y/N]: `
+        : `Record new snapshot for "${safe(report.projectName)}" (prior snapshots are preserved)? [y/N]: `
     );
     if (!isAffirmative(answer1)) {
       const cancelObj = {
@@ -782,7 +820,7 @@ export async function runCli(
       return {
         exitCode: 2,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${appended.detail}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(appended.detail)}\n`,
       };
     }
 
@@ -821,14 +859,14 @@ export async function runCli(
 
     const human = [
       `Environment snapshot recorded (append-only; ${projectSnapshots.length + 1} snapshot(s) now stored for this project).`,
-      `Snapshot ID: ${appended.record.id}`,
-      `Hash:        ${appended.record.snapshotHash}`,
-      `Project:     ${payload.projectName} (${payload.projectId}) [${payload.scopeMode}]`,
-      `Reference:   ${activeRefId}${willSetReference ? " (this snapshot is the selected reference)" : " (previous reference retained)"}`,
+      `Snapshot ID: ${safe(appended.record.id)}`,
+      `Hash:        ${safe(appended.record.snapshotHash)}`,
+      `Project:     ${safe(payload.projectName)} (${safe(payload.projectId)}) [${payload.scopeMode}]`,
+      `Reference:   ${safe(activeRefId)}${willSetReference ? " (this snapshot is the selected reference)" : " (previous reference retained)"}`,
       `Summary:     ${shortHash(payload.summaryHash)} (${payload.skills.length} skills, ${payload.rules.length} rule files, ${payload.mcpServers.length} MCP servers, ${payload.hooks.length} hooks, ${payload.unverifiable.length} unverifiable)`,
       `Coverage:    ${formatCoverageLabel(payload.coverage.status)}`,
       `Witness:     ${appended.witnessConfirmed ? "confirmed (OS keychain)" : "unconfirmed (--allow-unwitnessed / skipped)"}`,
-      `Note:        ${payload.disclaimer}`,
+      `Note:        ${safe(payload.disclaimer)}`,
     ].join("\n");
     return { exitCode: 0, stdout: `${human}\n`, stderr: "" };
   }
@@ -846,7 +884,7 @@ export async function runCli(
     return {
       exitCode: 2,
       stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-      stderr: parsed.json ? "" : `Error: ${errorObj.message}\nDetail: ${memoryState.detail}\n`,
+      stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\nDetail: ${safe(memoryState.detail)}\n`,
     };
   }
 
@@ -876,7 +914,7 @@ export async function runCli(
     return {
       exitCode: 1,
       stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-      stderr: parsed.json ? "" : `Error: ${errorObj.message}\n`,
+      stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\n`,
     };
   }
 
@@ -906,7 +944,7 @@ export async function runCli(
       return {
         exitCode: 1,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${errorObj.message}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\n`,
       };
     }
     // Reject accidental cross-project comparisons via --baseline
@@ -926,7 +964,7 @@ export async function runCli(
       return {
         exitCode: 1,
         stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-        stderr: parsed.json ? "" : `Error: ${errorObj.message}\n`,
+        stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\n`,
       };
     }
     baselineRecord = explicit;
@@ -950,11 +988,11 @@ export async function runCli(
     return {
       exitCode: 1,
       stdout: parsed.json ? `${JSON.stringify(errorObj, null, 2)}\n` : "",
-      stderr: parsed.json ? "" : `Error: ${errorObj.message}\n`,
+      stderr: parsed.json ? "" : `Error: ${safe(errorObj.message)}\n`,
     };
   }
 
-  const diff = diffEnvironment(
+  const baseDiff = diffEnvironment(
     baselineRecord.payload,
     {
       baselineSource,
@@ -968,6 +1006,26 @@ export async function runCli(
     },
     current
   );
+
+  const memoryWitnessMissing =
+    memoryState.status === "unwitnessed" ||
+    (memoryState.entryCount > 0 &&
+      (memoryState.witnessStatus === "missing" ||
+        memoryState.witnessStatus === "unavailable" ||
+        memoryState.witnessStatus === "skipped"));
+  const snapshotWitnessMissing =
+    ledger.status === "unwitnessed" ||
+    (ledger.records.length > 0 &&
+      (ledger.witnessStatus === "missing" ||
+        ledger.witnessStatus === "unavailable" ||
+        ledger.witnessStatus === "skipped"));
+  const baselineCoversLess =
+    baselineRecord.scopeMode === "project-only" && current.scopeMode === "project-and-user";
+
+  const diff: EnvDiffReport =
+    !baseDiff.hasChanges && (memoryWitnessMissing || snapshotWitnessMissing || baselineCoversLess)
+      ? { ...baseDiff, diffStatus: "incomplete_verification" }
+      : baseDiff;
 
   const stdout = parsed.json ? `${JSON.stringify(diff, null, 2)}\n` : `${formatDiffHuman(diff)}\n`;
 

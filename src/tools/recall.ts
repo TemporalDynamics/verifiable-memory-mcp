@@ -1,4 +1,4 @@
-import { searchEntries, searchEntriesFlexible, entryCount, recoveredView, markEntry } from "../db.js";
+import { searchEntries, searchEntriesFlexible, entryCount, readReadOnlyToolContext, markEntry } from "../db.js";
 import { hashContent, hashEntry, buildEntryCanonical } from "../hashing.js";
 import { MemoryEntry, ToolResponse } from "../types.js";
 
@@ -25,7 +25,7 @@ export function recall(args: { query: string; limit?: number }): ToolResponse {
     results = searchEntriesFlexible(args.query, limit);
   }
 
-  const view = recoveredView();
+  const { view, witnessWarning } = readReadOnlyToolContext();
   const entries = results.map((e) => markEntry(view, {
     id: e.id,
     createdAt: e.createdAt,
@@ -48,6 +48,7 @@ export function recall(args: { query: string; limit?: number }): ToolResponse {
             totalEntries: entryCount(),
             compromisedCount: compromised,
             ...(view ? { assurance: view.assurance, continuity: view.continuity } : {}),
+            ...(witnessWarning ? { witnessWarning } : {}),
             entries,
           },
           null,
