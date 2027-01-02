@@ -1,919 +1,2197 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>verifiable-memory-mcp — memory your AI agents can verify</title>
-<meta name="description" content="Local-first, append-only, tamper-evident memory for AI agents via MCP. Cryptographic integrity checks, conditional operations, and portable evidence so agents can detect tampering and halt.">
+<title>Verifiable Memory MCP · Revisa tu agente de IA</title>
+<meta name="description" content="Aprende a ver qué cambió en la configuración de tu agente de IA y repite la revisión en tu computadora.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+<script>
+  (function () {
+    try {
+      var l = localStorage.getItem('vmmcp-lang');
+      if (l !== 'es' && l !== 'en') {
+        l = (navigator.language || '').toLowerCase().indexOf('es') === 0 ? 'es' : 'en';
+      }
+      document.documentElement.setAttribute('lang', l);
+      document.documentElement.setAttribute('data-lang', l);
+    } catch (_) {}
+  })();
+</script>
 <style>
   :root {
-    --bg: #f5f4ec;
-    --card: #ffffff;
-    --ink: #1d1d1b;
-    --muted: #6b6b66;
-    --line: #e2e0d5;
-    --green: #136f63;
-    --green-soft: #e3f0ee;
-    --red: #b3261e;
-    --red-soft: #f9e7e6;
-    --idle: #9a988e;
-    --focus: #136f63;
-    --accent: #136f63;
+    --white: #FFFFFF;
+    --surface: #F4F6FA;
+    --surface-2: #E9EEF7;
+    --ink: #0D0F14;
+    --ink-2: #242936;
+    --muted: #555D70;
+    --line: #DDE3EE;
+    --line-ink: #0D0F14;
+    --cobalt: #2563EB;
+    --cobalt-dark: #1D4ED8;
+    --cobalt-soft: #EBF2FF;
+    --volt: #D4FF00;
+    --volt-ink: #0D0F14;
+    --coral: #FF334B;
+    --coral-soft: #FFF0F2;
+    --mint: #00B86B;
+    --mint-soft: #E6FAF1;
+    --amber: #F59E0B;
+    --radius-sm: 10px;
+    --radius-md: 16px;
+    --radius-lg: 22px;
+    --shadow-pop: 0 20px 50px -24px rgba(13, 15, 20, 0.22);
+    --shadow-hard: 5px 5px 0 #0D0F14;
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #14140f;
-      --card: #1e1e18;
-      --ink: #f0efe6;
-      --muted: #a3a299;
-      --line: #33332a;
-      --green: #4cc2a9;
-      --green-soft: #11332e;
-      --red: #ff7a70;
-      --red-soft: #3a1715;
-      --idle: #6e6d64;
-      --focus: #4cc2a9;
-      --accent: #4cc2a9;
-    }
-  }
+
   * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
   html, body { margin: 0; padding: 0; }
+
   body {
-    background: var(--bg);
+    background: var(--white);
     color: var(--ink);
-    font: 16px/1.6 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    font-variant-numeric: tabular-nums;
     -webkit-font-smoothing: antialiased;
+    overflow-x: hidden;
   }
-  .wrap { max-width: 56rem; margin: 0 auto; padding: 0 1.25rem; }
-  a { color: var(--accent); }
-  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  nav { display: flex; align-items: center; justify-content: space-between; padding: 1.1rem 0; gap: 1rem; }
-  .brand { font-weight: 700; letter-spacing: -.01em; font-size: 1rem; }
-  .brand .dot { color: var(--accent); }
-  .nav-links { display: flex; gap: 1.1rem; font-size: .9rem; }
-  .nav-links a { color: var(--muted); text-decoration: none; }
-  .nav-links a:hover { color: var(--ink); }
-  @media (max-width: 540px) { .nav-links { display: none; } }
-  .hero { padding: 2.5rem 0 1rem; }
-  .tag {
-    display: inline-block; font-size: .72rem; letter-spacing: .12em;
-    text-transform: uppercase; color: var(--muted);
-    border: 1px solid var(--line); border-radius: 999px;
-    padding: .25rem .7rem; margin-bottom: 1.1rem;
+
+  h1, h2, h3, h4, .display, .num {
+    font-family: "Archivo", "Inter", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.025em;
+    line-height: 1.06;
   }
-  h1 {
-    font-size: clamp(2rem, 6vw, 3.1rem); line-height: 1.08;
-    letter-spacing: -.02em; margin: 0 0 1rem; max-width: 18ch;
+
+  code, pre, .mono {
+    font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
   }
-  .lead { font-size: 1.15rem; color: var(--muted); max-width: 52ch; margin: 0 0 1.6rem; }
-  .lead strong { color: var(--ink); font-weight: 600; }
-  .install {
-    display: flex; align-items: stretch; gap: 0;
-    background: var(--card); border: 1px solid var(--line);
-    border-radius: 12px; overflow: hidden; max-width: 100%; margin-bottom: 1rem;
+
+  a { color: inherit; }
+  button { font-family: inherit; }
+
+  .wrap {
+    max-width: 74rem;
+    margin: 0 auto;
+    padding: 0 1.5rem;
   }
-  .install code { flex: 1; padding: .8rem 1rem; font-size: .9rem; }
-  .install button {
-    border: 0; border-left: 1px solid var(--line);
-    background: transparent; color: var(--muted);
-    padding: 0 1rem; cursor: pointer; font-size: .8rem; min-width: 4.5rem;
+  @media (max-width: 600px) {
+    .wrap { padding: 0 1rem; }
   }
-  .install button:hover { color: var(--ink); }
-  .cta { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: .4rem; }
-  .btn {
-    display: inline-flex; align-items: center; gap: .4rem;
-    border-radius: 10px; padding: .7rem 1.2rem; font-weight: 600;
-    text-decoration: none; min-height: 44px; font-size: .95rem;
+
+  /* ── Animations ────────────────────────────────────────── */
+  @keyframes pulseRing {
+    0% { box-shadow: 0 0 0 0 rgba(255, 51, 75, 0.55); }
+    70% { box-shadow: 0 0 0 9px rgba(255, 51, 75, 0); }
+    100% { box-shadow: 0 0 0 0 rgba(255, 51, 75, 0); }
   }
-  .btn.primary { background: var(--ink); color: var(--bg); }
-  .btn.ghost { border: 1px solid var(--line); color: var(--ink); }
-  .btn:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .meta { color: var(--muted); font-size: .82rem; margin-top: 1.1rem; }
-  section { padding: 2.6rem 0; border-top: 1px solid var(--line); }
-  .kicker { font-size: .75rem; letter-spacing: .12em; text-transform: uppercase; color: var(--accent); margin: 0 0 .5rem; }
-  h2 { font-size: clamp(1.4rem, 3.5vw, 1.9rem); letter-spacing: -.01em; margin: 0 0 .8rem; }
-  .section-lead { color: var(--muted); max-width: 56ch; margin: 0 0 1.6rem; }
-  .flow { display: flex; flex-wrap: wrap; gap: .6rem; align-items: stretch; }
-  .step {
-    flex: 1; min-width: 9rem;
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 1rem;
+  @keyframes floatBob {
+    0%, 100% { transform: translateY(0px); }
+    50% { transform: translateY(-5px); }
   }
-  .step .n { font-size: .75rem; color: var(--muted); font-weight: 700; letter-spacing: .1em; }
-  .step h3 { margin: .35rem 0 .3rem; font-size: 1rem; }
-  .step p { margin: 0; font-size: .88rem; color: var(--muted); }
-  .step.stop { border-color: var(--red); }
-  .step.stop h3 { color: var(--red); }
-  .states { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: 1.2rem; }
-  .pill {
-    display: inline-flex; align-items: center; gap: .5rem;
-    border-radius: 999px; padding: .45rem .9rem; font-size: .85rem; font-weight: 600;
-    border: 1px solid var(--line);
+  @keyframes marqueeScroll {
+    0% { transform: translateX(0); }
+    100% { transform: translateX(-50%); }
   }
-  .pill .ring { width: .65rem; height: .65rem; border-radius: 50%; }
-  .pill.valid { background: var(--green-soft); color: var(--green); border-color: transparent; }
-  .pill.valid .ring { background: var(--green); }
-  .pill.tampered { background: var(--red-soft); color: var(--red); border-color: transparent; }
-  .pill.tampered .ring { background: var(--red); }
-  .pill.unknown { color: var(--muted); }
-  .pill.unknown .ring { background: var(--idle); }
-  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr)); gap: .8rem; }
-  .decision-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .9rem; }
-  .card {
-    background: var(--card); border: 1px solid var(--line); border-radius: 12px;
-    padding: 1.1rem;
+  @keyframes popIn {
+    0% { opacity: 0; transform: translateY(10px) scale(0.97); }
+    100% { opacity: 1; transform: translateY(0) scale(1); }
   }
-  .card h3 { margin: 0 0 .35rem; font-size: 1rem; }
-  .card p { margin: 0; font-size: .88rem; color: var(--muted); }
-  .card .soon { font-size: .7rem; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: .1rem .4rem; margin-left: .4rem; }
-  .card .eyebrow {
-    display: inline-block;
-    margin-bottom: .55rem;
-    font-size: .72rem;
-    font-weight: 700;
-    letter-spacing: .1em;
-    text-transform: uppercase;
-    color: var(--muted);
+  .reveal {
+    opacity: 0;
+    transform: translateY(22px);
+    transition: opacity 0.55s cubic-bezier(0.22, 1, 0.36, 1), transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .card.primary-path { border-color: var(--accent); box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent); }
-  .action-list { list-style: none; padding: 0; margin: .8rem 0 0; display: grid; gap: .45rem; }
-  .action-list li { color: var(--muted); font-size: .88rem; }
-  .action-list li::before { content: "→ "; color: var(--accent); font-weight: 700; }
-  .stack { display: grid; gap: .85rem; }
-  .code-stack { display: grid; gap: .75rem; max-width: 42rem; }
-  .code-card {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    padding: .95rem 1rem;
+  .reveal.in {
+    opacity: 1;
+    transform: translateY(0);
   }
-  .code-card h3 { margin: 0 0 .45rem; font-size: .95rem; }
-  .code-card p { margin: 0 0 .7rem; font-size: .86rem; color: var(--muted); }
-  .code-card pre {
-    margin: 0;
-    overflow-x: auto;
-    font: .84rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
-    white-space: pre-wrap;
-    word-break: break-word;
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+    }
+    .reveal { opacity: 1; transform: none; }
   }
-  .install-grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+
+  /* ── Top Navbar ────────────────────────────────────────── */
+  .topbar {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: rgba(255, 255, 255, 0.92);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 2px solid var(--ink);
+  }
+  .topbar-inner {
+    height: 66px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
     gap: 1rem;
   }
-  .install-card {
-    display: flex;
-    flex-direction: column;
-    gap: .75rem;
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    text-decoration: none;
+    white-space: nowrap;
   }
-  .snippet-group {
+  .brand-mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+    background: var(--ink);
+    color: var(--volt);
     display: grid;
-    gap: .65rem;
-    margin-top: .25rem;
+    place-items: center;
+    font-family: "Archivo", sans-serif;
+    font-weight: 800;
+    font-size: 0.85rem;
+    letter-spacing: -0.04em;
+    flex-shrink: 0;
   }
-  .code-snippet {
-    background: var(--bg);
-    border: 1px solid var(--line);
-    border-radius: 10px;
+  .brand-name {
+    font-family: "Archivo", sans-serif;
+    font-weight: 800;
+    font-size: 1.05rem;
+    letter-spacing: -0.03em;
+  }
+  .brand-tag {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.68rem;
+    font-weight: 600;
+    padding: 0.16rem 0.5rem;
+    border-radius: 6px;
+    background: var(--volt);
+    color: var(--ink);
+    border: 1.5px solid var(--ink);
+  }
+  .nav {
+    display: flex;
+    align-items: center;
+    gap: 0.2rem;
+  }
+  .nav a {
+    text-decoration: none;
+    font-size: 0.88rem;
+    font-weight: 600;
+    color: var(--ink-2);
+    padding: 0.42rem 0.72rem;
+    border-radius: 999px;
+    transition: background 0.16s, color 0.16s;
+  }
+  .nav a:hover {
+    background: var(--surface);
+    color: var(--cobalt);
+  }
+  .nav-right {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+  .lang-switch {
+    display: inline-flex;
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    padding: 2px;
+    background: var(--white);
+  }
+  .lang-switch button {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-family: "Archivo", sans-serif;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.24rem 0.58rem;
+    border-radius: 999px;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s;
+  }
+  .lang-switch button[aria-pressed="true"] {
+    background: var(--ink);
+    color: var(--volt);
+  }
+  .nav-cta {
+    display: inline-flex;
+    align-items: center;
+    height: 38px;
+    padding: 0 1.05rem;
+    border-radius: 999px;
+    background: var(--cobalt);
+    color: #FFFFFF;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.82rem;
+    font-weight: 700;
+    text-decoration: none;
+    border: 2px solid var(--ink);
+    box-shadow: 3px 3px 0 var(--ink);
+    transition: transform 0.14s, box-shadow 0.14s;
+    white-space: nowrap;
+  }
+  .nav-cta:hover {
+    transform: translate(-1px, -1px);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  @media (max-width: 960px) { .nav { display: none; } }
+  @media (max-width: 520px) { .brand-tag, .nav-cta { display: none; } }
+
+  /* ── Buttons ───────────────────────────────────────────── */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.48rem;
+    min-height: 48px;
+    padding: 0 1.35rem;
+    border-radius: 999px;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.92rem;
+    font-weight: 700;
+    text-decoration: none;
+    border: 2px solid var(--ink);
+    cursor: pointer;
+    transition: transform 0.14s, box-shadow 0.14s, background 0.14s, color 0.14s;
+    white-space: nowrap;
+  }
+  .btn.primary {
+    background: var(--ink);
+    color: var(--volt);
+    box-shadow: 4px 4px 0 var(--cobalt);
+  }
+  .btn.primary:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--cobalt);
+  }
+  .btn.cobalt {
+    background: var(--cobalt);
+    color: #FFFFFF;
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .btn.cobalt:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+  .btn.volt {
+    background: var(--volt);
+    color: var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .btn.volt:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+  .btn.outline {
+    background: var(--white);
+    color: var(--ink);
+    box-shadow: 4px 4px 0 var(--ink);
+  }
+  .btn.outline:hover {
+    background: var(--surface);
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--ink);
+  }
+  .btn.dark-outline {
+    background: transparent;
+    color: #FFFFFF;
+    border-color: rgba(255, 255, 255, 0.35);
+  }
+  .btn.dark-outline:hover {
+    background: rgba(255, 255, 255, 0.1);
+    border-color: #FFFFFF;
+  }
+  button:focus-visible, a:focus-visible, input:focus-visible, summary:focus-visible {
+    outline: 3px solid var(--cobalt);
+    outline-offset: 2px;
+  }
+
+  /* ── Hero ──────────────────────────────────────────────── */
+  .hero-wrap {
+    background:
+      radial-gradient(circle at 82% 18%, rgba(37, 99, 235, 0.09), transparent 46%),
+      radial-gradient(circle at 12% 85%, rgba(212, 255, 0, 0.16), transparent 42%),
+      var(--white);
+    padding: 3.75rem 0 4.25rem;
+  }
+  .hero {
+    display: grid;
+    grid-template-columns: minmax(0, 1.08fr) minmax(0, 1fr);
+    gap: 3rem;
+    align-items: center;
+  }
+  @media (max-width: 960px) {
+    .hero { grid-template-columns: 1fr; gap: 2.25rem; }
+    .hero-wrap { padding: 2.5rem 0 3.2rem; }
+  }
+  h1.hero-h1 {
+    margin: 0 0 1.2rem;
+    font-size: clamp(2.55rem, 5vw, 4.15rem);
+    font-weight: 800;
+    line-height: 1.01;
+    letter-spacing: -0.035em;
+    color: var(--ink);
+  }
+  h1.hero-h1 .volt-mark {
+    background: var(--volt);
+    padding: 0 0.18em;
+    border-radius: 8px;
+    display: inline-block;
+    box-decoration-break: clone;
+    -webkit-box-decoration-break: clone;
+  }
+  .hero-lead {
+    margin: 0 0 1.65rem;
+    font-size: 1.06rem;
+    line-height: 1.62;
+    color: var(--ink-2);
+    max-width: 48ch;
+  }
+  .cta-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+  }
+  .video-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.88rem;
+    font-weight: 700;
+    color: var(--ink);
+    text-decoration: none;
+    padding: 0.5rem 0.65rem;
+    border-bottom: 2px solid var(--cobalt);
+  }
+  .video-link:hover { color: var(--cobalt); }
+
+  /* ── Hero project example ─ */
+  .example-card {
+    min-width: 0;
+    position: relative;
+    background: var(--ink);
+    color: #FFFFFF;
+    border: 2.5px solid var(--ink);
+    border-radius: var(--radius-lg);
+    box-shadow: 9px 9px 0 var(--cobalt);
     overflow: hidden;
   }
-  .snippet-header {
+  .example-top {
+    padding: 0.9rem 1.1rem;
+    border-bottom: 1.5px solid rgba(255, 255, 255, 0.12);
     display: flex;
-    justify-content: space-between;
+    flex-wrap: wrap;
     align-items: center;
-    padding: .45rem .75rem;
-    font-size: .76rem;
-    font-weight: 600;
-    color: var(--muted);
-    border-bottom: 1px solid var(--line);
-    background: color-mix(in srgb, var(--card) 60%, var(--bg) 40%);
+    justify-content: space-between;
+    gap: 0.6rem;
+    background: #141821;
+  }
+  .h-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.62rem 0.8rem;
+    border-radius: 12px;
+    background: #171C27;
+    border: 1.5px solid rgba(255, 255, 255, 0.10);
+    animation: popIn 0.3s ease both;
+  }
+  .h-row:nth-child(2) { animation-delay: 0.06s; }
+  .h-row:nth-child(3) { animation-delay: 0.12s; }
+  .h-row strong {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.77rem;
+    color: #FFFFFF;
+    display: block;
+  }
+  .h-row span {
+    font-size: 0.73rem;
+    color: #9BA5B8;
   }
   .copy-btn {
-    border: 1px solid var(--line);
-    border-radius: 6px;
-    background: var(--card);
-    color: var(--muted);
-    padding: .2rem .55rem;
-    font-size: .72rem;
+    border: 1.5px solid #FFFFFF;
+    background: #FFFFFF;
+    color: var(--ink);
+    font-family: "Archivo", sans-serif;
+    font-size: 0.72rem;
+    font-weight: 800;
+    padding: 0.34rem 0.8rem;
+    border-radius: 999px;
     cursor: pointer;
-    font-weight: 600;
-    transition: color .15s, border-color .15s;
+    white-space: nowrap;
+    transition: background 0.15s, color 0.15s;
   }
-  .copy-btn:hover { color: var(--ink); border-color: var(--ink); }
-  .code-snippet pre {
-    margin: 0;
-    padding: .7rem .85rem;
-    overflow-x: auto;
-    font: .82rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace;
-    white-space: pre;
+  .copy-btn:hover { background: var(--volt); border-color: var(--volt); }
+  .copy-btn.copied { background: var(--mint); border-color: var(--mint); color: #042114; }
+
+  /* ── Kinetic Marquee Strip (Focused Disruption) ────────── */
+  .marquee-band {
+    background: var(--ink);
+    color: #FFFFFF;
+    border-top: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+    padding: 0.85rem 0;
+    overflow: hidden;
   }
-  .code-snippet code { font-family: inherit; }
-  .note {
-    font-size: .86rem;
-    color: var(--muted);
-    margin-top: .85rem;
+  .marquee-track {
+    display: flex;
+    width: max-content;
+    animation: marqueeScroll 28s linear infinite;
   }
-  .video-card {
-    background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 14px;
-    padding: 1.15rem;
-  }
-  .closing {
-    padding: 2rem 0 2.8rem;
-    text-align: left;
-  }
-  .closing p {
-    font-size: 1.1rem;
-    max-width: 42rem;
-    margin: 0;
-    color: var(--ink);
-  }
-  .eco {
-    background: var(--card); border: 1px solid var(--line); border-radius: 14px;
-    padding: 1.2rem; font-size: .85rem;
-  }
-  .eco .row { display: flex; justify-content: space-between; gap: 1rem; padding: .35rem 0; border-bottom: 1px dashed var(--line); }
-  .eco .row:last-child { border-bottom: 0; }
-  .eco .k { color: var(--muted); }
-  .eco .v { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; text-align: right; overflow-wrap: anywhere; }
-  .honest {
-    background: var(--card); border: 1px solid var(--line); border-left: 3px solid var(--accent);
-    border-radius: 10px; padding: 1rem 1.2rem; margin-top: 1.4rem;
-    font-size: .9rem; color: var(--muted);
-  }
-  .honest strong { color: var(--ink); }
-  ul.checks { list-style: none; padding: 0; margin: 0; display: grid; gap: .5rem; }
-  ul.checks li { display: flex; gap: .6rem; align-items: flex-start; font-size: .92rem; }
-  ul.checks li::before { content: "→"; color: var(--accent); font-weight: 700; }
-  .stack-section { display: grid; gap: 1.25rem; margin-top: 1rem; }
-  .stack-layer { display: grid; gap: .65rem; }
-  .stack-layer-label {
-    font-size: .68rem;
+  .marquee-band:hover .marquee-track { animation-play-state: paused; }
+  .marquee-group {
+    display: flex;
+    align-items: center;
+    gap: 2.2rem;
+    padding-right: 2.2rem;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.92rem;
     font-weight: 700;
-    letter-spacing: .14em;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+  }
+  .marquee-group span {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+  }
+  .marquee-group .spark {
+    color: var(--volt);
+    font-weight: 800;
+  }
+
+  /* ── Sections ──────────────────────────────────────────── */
+  .section {
+    padding: 5rem 0;
+  }
+  .section.tint {
+    background: var(--surface);
+    border-top: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+  }
+  .section.dark {
+    background: var(--ink);
+    color: #FFFFFF;
+    border-top: 2px solid var(--ink);
+    border-bottom: 2px solid var(--ink);
+  }
+  @media (max-width: 720px) {
+    .section { padding: 3.4rem 0; }
+  }
+  .kicker {
+    display: inline-block;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
+    padding: 0.28rem 0.72rem;
+    border-radius: 999px;
+    background: var(--cobalt-soft);
+    color: var(--cobalt);
+    border: 1.5px solid var(--cobalt);
+    margin-bottom: 0.9rem;
+  }
+  .section.dark .kicker {
+    background: rgba(212, 255, 0, 0.14);
+    color: var(--volt);
+    border-color: var(--volt);
+  }
+  .sec-h2 {
+    margin: 0;
+    font-size: clamp(2rem, 3.8vw, 3rem);
+    font-weight: 800;
+    line-height: 1.04;
+    max-width: 24ch;
+  }
+  .sec-lead {
+    margin: 0.9rem 0 0;
+    font-size: 1.02rem;
     color: var(--muted);
+    max-width: 58ch;
   }
-  .core-card {
-    background: color-mix(in srgb, var(--card) 90%, var(--accent) 10%);
-    border: 1px solid var(--accent);
-    border-radius: 14px;
-    padding: 1.35rem 1.45rem;
-    box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 18%, transparent);
-  }
-  .core-card h3 { margin: 0 0 .35rem; font-size: 1.28rem; letter-spacing: -.01em; }
-  .core-card p { margin: 0; color: var(--muted); }
-  .core-card .subhead,
-  .evidence-card .subhead,
-  .workflow-card .subhead {
-    color: var(--ink);
-    font-weight: 600;
-    margin-bottom: .25rem;
-  }
-  .evidence-grid {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: .8rem;
-  }
-  .evidence-card {
-    background: var(--card);
-    border: 1px solid color-mix(in srgb, var(--accent) 32%, var(--line));
-    border-radius: 12px;
-    padding: 1rem 1.1rem;
-  }
-  .evidence-card h3 { margin: 0 0 .3rem; font-size: 1.02rem; }
-  .evidence-card p { margin: 0; font-size: .9rem; color: var(--muted); }
-  .workflow-grid {
+  .section.dark .sec-lead { color: #B4BDD0; }
+  .center-head { text-align: center; }
+  .center-head .sec-h2,
+  .center-head .sec-lead { margin-left: auto; margin-right: auto; }
+
+  /* ── 4 Uncomfortable Realities Grid ────────────────────── */
+  .grid-4 {
+    margin-top: 2.5rem;
     display: grid;
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: .7rem;
+    gap: 1.1rem;
   }
-  .workflow-card {
-    background: color-mix(in srgb, var(--card) 94%, var(--bg) 6%);
-    border: 1px solid var(--line);
+  @media (max-width: 960px) { .grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 540px) { .grid-4 { grid-template-columns: 1fr; } }
+  .pop-card {
+    background: var(--white);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-md);
+    padding: 1.35rem 1.25rem;
+    box-shadow: 4px 4px 0 var(--ink);
+    display: flex;
+    flex-direction: column;
+    gap: 0.65rem;
+    transition: transform 0.16s, box-shadow 0.16s;
+  }
+  .pop-card:hover {
+    transform: translate(-2px, -2px);
+    box-shadow: 6px 6px 0 var(--cobalt);
+  }
+  .pop-num {
+    width: 36px;
+    height: 36px;
     border-radius: 10px;
-    padding: .85rem .9rem;
+    background: var(--volt);
+    border: 2px solid var(--ink);
+    color: var(--ink);
+    font-family: "Archivo", sans-serif;
+    font-size: 0.9rem;
+    font-weight: 800;
+    display: grid;
+    place-items: center;
   }
-  .workflow-card .workflow-label {
-    display: block;
-    margin-bottom: .35rem;
-    font-size: .62rem;
-    font-weight: 700;
-    letter-spacing: .12em;
-    text-transform: uppercase;
+  .pop-card h3 {
+    margin: 0.15rem 0 0;
+    font-size: 1.12rem;
+    font-weight: 800;
+  }
+  .pop-card p {
+    margin: 0;
+    font-size: 0.89rem;
     color: var(--muted);
   }
-  .workflow-card h3 { margin: 0 0 .25rem; font-size: .92rem; }
-  .workflow-card p { margin: 0; font-size: .8rem; line-height: 1.45; color: var(--muted); }
-  .stack-closing-line {
-    margin: .25rem 0 0;
-    padding: 1rem 1.1rem;
-    border: 1px solid color-mix(in srgb, var(--accent) 28%, var(--line));
-    border-left: 3px solid var(--accent);
-    border-radius: 12px;
-    background: color-mix(in srgb, var(--card) 92%, var(--accent) 8%);
+  .pop-path {
+    margin-top: auto;
+    padding-top: 0.5rem;
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.7rem;
+    color: var(--cobalt);
+    font-weight: 600;
+  }
+
+  .privacy-banner {
+    margin-top: 1.65rem;
+    background: var(--ink);
+    color: #FFFFFF;
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-md);
+    padding: 1.35rem 1.5rem;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem 1.5rem;
+  }
+  .privacy-banner strong {
+    font-family: "Archivo", sans-serif;
+    font-size: 1.08rem;
+    display: block;
+    margin-bottom: 0.25rem;
+    color: var(--volt);
+  }
+  .privacy-banner p {
+    margin: 0;
+    font-size: 0.9rem;
+    color: #C4CCE0;
+    max-width: 56ch;
+  }
+  .pill-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .x-chip {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.72rem;
+    font-weight: 600;
+    padding: 0.3rem 0.62rem;
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.08);
+    border: 1.5px solid rgba(255, 255, 255, 0.22);
+    color: #FFFFFF;
+  }
+  .x-chip s { color: #9BA5B8; text-decoration-color: var(--coral); text-decoration-thickness: 2px; }
+
+  /* ── EcoSign-Structured Plans & Waitlist (Bold & Clean) ── */
+  .plans-grid {
+    margin-top: 2.8rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.3rem;
+    align-items: stretch;
+  }
+  @media (max-width: 960px) {
+    .plans-grid { grid-template-columns: 1fr; gap: 1.8rem; }
+  }
+  .plan {
+    position: relative;
+    background: var(--white);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-lg);
+    padding: 1.85rem 1.55rem 1.6rem;
+    box-shadow: 5px 5px 0 var(--ink);
+    display: flex;
+    flex-direction: column;
+  }
+  .plan.featured {
+    border-color: var(--cobalt);
+    box-shadow: 7px 7px 0 var(--cobalt);
+  }
+  .plan-ribbon {
+    position: absolute;
+    top: -15px;
+    left: 50%;
+    transform: translateX(-50%);
+    background: var(--cobalt);
+    color: #FFFFFF;
+    border: 2px solid var(--ink);
+    font-family: "Archivo", sans-serif;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    padding: 0.28rem 0.9rem;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .plan-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    margin-bottom: 0.5rem;
+  }
+  .plan-top h3 {
+    margin: 0;
+    font-size: 1.45rem;
+    font-weight: 800;
+  }
+  .plan-tag {
+    font-family: "Archivo", sans-serif;
+    font-size: 0.72rem;
+    font-weight: 700;
+    padding: 0.22rem 0.65rem;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 1.5px solid var(--line);
+    color: var(--ink-2);
+    white-space: nowrap;
+  }
+  .plan.featured .plan-tag {
+    background: var(--volt);
+    border-color: var(--ink);
     color: var(--ink);
-    font-size: .98rem;
-    max-width: none;
   }
-  @media (max-width: 780px) {
-    .workflow-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-desc {
+    margin: 0 0 1.15rem;
+    font-size: 0.89rem;
+    color: var(--muted);
+    min-height: 2.75rem;
   }
-  @media (max-width: 620px) {
-    .evidence-grid,
-    .workflow-grid { grid-template-columns: 1fr; }
-    .core-card { padding: 1.1rem; }
+  .plan-price {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.16rem;
+    min-height: 4.6rem;
+    padding-bottom: 1.1rem;
+    margin-bottom: 1.05rem;
+    border-bottom: 2px solid var(--line);
   }
-  .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .9rem; }
-  .plan { display: flex; flex-direction: column; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.2rem; }
-  .plan.now { border: 2px solid var(--accent); }
-  .plan h3 { margin: 0; font-size: 1.35rem; letter-spacing: -.01em; }
-  .plan .when { margin: .1rem 0 .9rem; font-size: .88rem; color: var(--muted); font-weight: 600; }
-  .plan.now .when { color: var(--accent); }
-  .plan .for { margin: 0 0 .9rem; }
-  .plan ul { margin: 0 0 1.3rem; padding-left: 1.1rem; font-size: .92rem; color: var(--muted); display: grid; gap: .4rem; }
-  .plan .btn { margin-top: auto; justify-content: center; cursor: pointer; font-family: inherit; background: transparent; }
-  .plan .btn.primary { background: var(--ink); border: 0; }
-  .waitlist { margin-top: 1.4rem; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 1.4rem; scroll-margin-top: 1rem; }
-  .waitlist h3 { margin: 0 0 1rem; font-size: 1.2rem; }
-  .waitlist form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1rem; }
-  .waitlist label, .waitlist legend { display: block; font-size: .9rem; font-weight: 600; margin-bottom: .35rem; padding: 0; }
-  .waitlist input[type=email], .waitlist input[type=text] { width: 100%; min-height: 46px; padding: .6rem .8rem; font: inherit; color: var(--ink); background: var(--bg); border: 1px solid var(--idle); border-radius: 10px; }
-  .waitlist input:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
-  .waitlist fieldset, .waitlist .full { grid-column: 1 / -1; border: 0; margin: 0; padding: 0; }
-  .waitlist .choices { display: flex; flex-wrap: wrap; gap: .3rem 1.4rem; }
-  .waitlist .choices label { display: inline-flex; align-items: center; gap: .5rem; min-height: 44px; margin: 0; font-weight: 400; font-size: 1rem; cursor: pointer; }
-  .waitlist .choices input { width: 1.15rem; height: 1.15rem; accent-color: var(--accent); }
-  .waitlist .btn { border: 0; cursor: pointer; font-family: inherit; }
-  .waitlist .privacy { font-size: .86rem; color: var(--muted); margin: .8rem 0 0; }
-  .waitlist .status { margin: .8rem 0 0; font-weight: 600; }
-  .waitlist .status:empty { display: none; }
-  .waitlist .status.bad { color: var(--red); }
-  .waitlist .status.ok { color: var(--green); }
-  .waitlist .trap { position: absolute; left: -9999px; }
-  @media (max-width: 780px) { .plans, .waitlist form { grid-template-columns: minmax(0, 1fr); } }
-  .video-cta { margin-top: .7rem; font-size: .92rem; }
-  footer { border-top: 1px solid var(--line); padding: 2rem 0 3rem; color: var(--muted); font-size: .82rem; }
-  footer .links { display: flex; flex-wrap: wrap; gap: 1.1rem; margin-bottom: .9rem; }
-  footer a { color: var(--ink); text-decoration: none; }
-  footer a:hover { color: var(--accent); }
-  footer .fine { font-size: .76rem; line-height: 1.5; }
+  .plan-price strong {
+    font-family: "Archivo", sans-serif;
+    font-size: 2.25rem;
+    font-weight: 800;
+    line-height: 1.02;
+    color: var(--ink);
+    white-space: nowrap;
+  }
+  .plan-price strong.word { font-size: 1.78rem; }
+  .plan-price span {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .plan-subhead {
+    font-family: "Archivo", sans-serif;
+    font-size: 0.7rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 0.5rem;
+  }
+  .plan-kv {
+    display: grid;
+    margin-bottom: 1.15rem;
+  }
+  .plan-kv-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
+    padding: 0.56rem 0;
+    border-bottom: 1px solid var(--line);
+    font-size: 0.83rem;
+  }
+  .plan-kv-row .k { color: var(--muted); font-weight: 500; }
+  .plan-kv-row .v { font-weight: 700; color: var(--ink); text-align: right; }
+  .plan-kv-row .v.yes { color: var(--cobalt-dark); }
+  .plan-kv-row .v.no { color: #969FB0; font-weight: 500; }
+  .plan-summary {
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1.5px solid var(--line);
+    padding: 0.95rem 1rem;
+    margin-bottom: 1.25rem;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .plan.featured .plan-summary {
+    background: var(--cobalt-soft);
+    border-color: rgba(37, 99, 235, 0.35);
+  }
+  .plan-summary-title {
+    font-family: "Archivo", sans-serif;
+    font-size: 0.68rem;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--cobalt);
+  }
+  .plan-summary p {
+    margin: 0;
+    font-size: 0.81rem;
+    color: var(--ink-2);
+    line-height: 1.48;
+  }
+  .plan-checks {
+    list-style: none;
+    margin: 0.2rem 0 0;
+    padding: 0;
+    display: grid;
+    gap: 0.34rem;
+    font-size: 0.81rem;
+    font-weight: 600;
+    color: var(--ink);
+  }
+  .plan-checks li::before {
+    content: "✓ ";
+    color: var(--mint);
+    font-weight: 800;
+  }
+  .plan .btn { width: 100%; margin-top: auto; }
+
+  /* ── Waitlist Card (Exact PR #12 /api/waitlist Contract) ─ */
+  .waitlist-card {
+    margin-top: 2rem;
+    background: var(--surface);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-lg);
+    padding: 1.75rem;
+    box-shadow: 5px 5px 0 var(--ink);
+  }
+  .wl-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.4rem 1rem;
+    margin-bottom: 1.15rem;
+  }
+  .wl-head h3 { margin: 0; font-size: 1.45rem; font-weight: 800; }
+  .wl-head span {
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.7rem;
+    font-weight: 600;
+    color: var(--muted);
+  }
+  .wl-form {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) minmax(0, 1.15fr) auto;
+    gap: 0.85rem;
+    align-items: end;
+  }
+  @media (max-width: 920px) {
+    .wl-form { grid-template-columns: 1fr 1fr; }
+    .wl-form .wl-submit { grid-column: 1 / -1; }
+  }
+  @media (max-width: 560px) { .wl-form { grid-template-columns: 1fr; } }
+  .wl-field label.wl-lbl {
+    display: block;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.76rem;
+    font-weight: 700;
+    color: var(--ink);
+    margin-bottom: 0.38rem;
+  }
+  .wl-seg {
+    display: inline-flex;
+    height: 48px;
+    padding: 3px;
+    border-radius: 999px;
+    border: 2px solid var(--ink);
+    background: var(--white);
+  }
+  .wl-seg label {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    padding: 0 0.95rem;
+    border-radius: 999px;
+    font-family: "Archivo", sans-serif;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .wl-seg input { position: absolute; opacity: 0; pointer-events: none; }
+  .wl-seg label:has(input:checked) { background: var(--ink); color: var(--volt); }
+  .wl-input {
+    width: 100%;
+    height: 48px;
+    padding: 0 1rem;
+    border-radius: 999px;
+    border: 2px solid var(--ink);
+    background: var(--white);
+    color: var(--ink);
+    font-family: inherit;
+    font-size: 0.9rem;
+    font-weight: 500;
+  }
+  .wl-input:focus { outline: none; border-color: var(--cobalt); }
+  .wl-trap {
+    position: absolute;
+    left: -9999px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+  .wl-meta {
+    grid-column: 1 / -1;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.4rem 1.2rem;
+  }
+  .wl-status { margin: 0; font-size: 0.84rem; font-weight: 700; color: var(--muted); }
+  .wl-status.ok { color: var(--mint); }
+  .wl-status.bad { color: var(--coral); }
+  .wl-privacy { margin: 0; font-size: 0.78rem; color: var(--muted); }
+
+  /* ── Install + Browser Tools + Technical Sheet ─────────── */
+  .duo {
+    margin-top: 2.3rem;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.25rem;
+  }
+  @media (max-width: 860px) { .duo { grid-template-columns: minmax(0, 1fr); } }
+  .box-card {
+    background: var(--white);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-lg);
+    padding: 1.65rem;
+    box-shadow: 5px 5px 0 var(--ink);
+    display: flex;
+    flex-direction: column;
+    gap: 1rem;
+  }
+  .box-card h3 { margin: 0; font-size: 1.25rem; font-weight: 800; }
+  .box-card p { margin: 0; font-size: 0.92rem; color: var(--muted); }
+  .inst-tabs {
+    display: inline-flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    padding: 4px;
+    border-radius: 999px;
+    background: var(--surface);
+    border: 2px solid var(--ink);
+    align-self: flex-start;
+  }
+  .inst-tab {
+    border: 0;
+    background: transparent;
+    color: var(--ink-2);
+    font-family: "Archivo", sans-serif;
+    font-size: 0.76rem;
+    font-weight: 700;
+    padding: 0.36rem 0.82rem;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+  .inst-tab[aria-selected="true"] { background: var(--ink); color: var(--volt); }
+  .code-blk {
+    background: var(--ink);
+    color: #FFFFFF;
+    border-radius: 14px;
+    overflow: hidden;
+  }
+  .code-blk-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.58rem 0.88rem;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+    font-family: "JetBrains Mono", monospace;
+    font-size: 0.7rem;
+    color: #9BA5B8;
+  }
+  .code-blk pre {
+    margin: 0;
+    padding: 0.92rem 1rem;
+    font-size: 0.78rem;
+    line-height: 1.6;
+    overflow-x: auto;
+  }
+  .tool-tiles { display: grid; gap: 0.7rem; margin-top: auto; }
+  .tool-tile {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 1rem 1.1rem;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 2px solid var(--ink);
+    text-decoration: none;
+    transition: transform 0.14s, background 0.14s;
+  }
+  .tool-tile:hover { transform: translate(-2px, -2px); background: var(--cobalt-soft); }
+  .tool-tile strong { display: block; font-family: "Archivo", sans-serif; font-size: 0.98rem; font-weight: 800; }
+  .tool-tile span { display: block; font-size: 0.82rem; color: var(--muted); }
+  .tool-tile .arr { font-family: "Archivo", sans-serif; font-weight: 800; font-size: 1.15rem; color: var(--cobalt); }
+
+  details.tech-sheet {
+    margin-top: 1.4rem;
+    background: var(--white);
+    border: 2px solid var(--ink);
+    border-radius: var(--radius-md);
+    overflow: hidden;
+  }
+  details.tech-sheet summary {
+    list-style: none;
+    cursor: pointer;
+    padding: 1.1rem 1.35rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    font-family: "Archivo", sans-serif;
+    font-weight: 800;
+    font-size: 0.95rem;
+  }
+  details.tech-sheet summary::-webkit-details-marker { display: none; }
+  details.tech-sheet summary .plus {
+    width: 28px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--volt);
+    border: 1.5px solid var(--ink);
+    display: grid;
+    place-items: center;
+    font-size: 1rem;
+    transition: transform 0.18s;
+  }
+  details.tech-sheet[open] summary .plus { transform: rotate(45deg); }
+  details.tech-sheet[open] summary { border-bottom: 2px solid var(--ink); background: var(--surface); }
+  .tech-body {
+    padding: 1.35rem;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.4rem;
+  }
+  @media (max-width: 900px) { .tech-body { grid-template-columns: 1fr; } }
+  .tech-col h4 {
+    margin: 0 0 0.7rem;
+    font-size: 0.76rem;
+    font-weight: 800;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--cobalt);
+  }
+  .tech-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.5rem;
+    font-size: 0.84rem;
+    color: var(--muted);
+  }
+  .tech-list code { font-size: 0.76rem; color: var(--ink); font-weight: 600; }
+
+  /* ── Bold Closing & Footer ─────────────────────────────── */
+  .closing {
+    background: var(--ink);
+    color: #FFFFFF;
+    padding: 5.2rem 0 4.5rem;
+    text-align: center;
+  }
+  .closing h2 {
+    margin: 0 auto 1rem;
+    font-size: clamp(2.1rem, 4.4vw, 3.4rem);
+    font-weight: 800;
+    max-width: 22ch;
+    line-height: 1.03;
+  }
+  .closing h2 .volt { color: var(--volt); }
+  .closing p {
+    margin: 0 auto 2rem;
+    max-width: 50ch;
+    color: #B6C0D4;
+    font-size: 1.02rem;
+  }
+  .closing .cta-row { justify-content: center; }
+
+  footer {
+    background: #080A0E;
+    color: #9BA5B8;
+    border-top: 1px solid rgba(255, 255, 255, 0.12);
+    padding: 1.8rem 0 2.4rem;
+    font-size: 0.82rem;
+  }
+  .foot-inner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.9rem 1.8rem;
+  }
+  .foot-links {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1.2rem;
+  }
+  .foot-links a { text-decoration: none; color: #D4DBE9; font-weight: 600; }
+  .foot-links a:hover { color: var(--volt); }
+  .proof-example-body { display: grid; gap: 1rem; padding: clamp(1rem,4vw,2rem); color: var(--white); }
+  .proof-example-body h2, .proof-example-body p { margin: 0; }
+  .proof-example-body p { color: #cad0de; }
+  .proof-panel { margin-top: 2rem; padding: clamp(1rem,4vw,2rem); background: #1a1d26; color: #fff; border: 1px solid #454b5e; border-radius: 22px; }
+  .proof-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 1.25rem; }
+  .proof-grid h3, .proof-grid label { display: block; margin: 0 0 .65rem; font-size: 1.05rem; font-weight: 800; }
+  .proof-grid pre, .proof-grid textarea { box-sizing: border-box; margin: 0 0 .75rem; padding: .85rem; width: 100%; min-height: 6rem; color: #fff; background: #12141a; border: 1px solid #697187; border-radius: 10px; font: inherit; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .proof-grid textarea { resize: vertical; }
+  .proof-grid textarea:disabled { opacity: .75; }
+  .proof-grid button:disabled { opacity: .65; cursor: default; }
+  .proof-grid p, .proof-details p { color: #cbd0dc; }
+  .proof-result { min-height: 3rem; margin: 1rem 0; padding: .75rem 1rem; border: 1px solid #697187; border-radius: 10px; overflow-wrap: anywhere; }
+  .proof-result[data-state="match"] { border-color: #55dca1; color: #8be6bb; }
+  .proof-result[data-state="changed"] { border-color: #ff9e9e; color: #ffb8b8; }
+  .proof-details summary { cursor: pointer; }
+  .proof-details dd { margin: 0 0 .65rem; overflow-wrap: anywhere; }
+  .proof-followup { display: grid; justify-items: start; gap: .75rem; margin-top: 1.25rem; max-width: 72ch; }
+  .explain-content { padding: .25rem 1.25rem 1.25rem; }
+  .tech-list { overflow-wrap: anywhere; }
+  @media (max-width: 670px) { .proof-grid { grid-template-columns: minmax(0,1fr); } }
+
 </style>
 </head>
 <body>
-<div class="wrap">
 
-  <nav>
-    <div class="brand">verifiable-memory<span class="dot">·</span>mcp</div>
-    <div class="nav-links">
-      <a href="#paths">Try it</a>
-      <a href="./sandbox/index.html">Sandbox</a>
-      <a href="#local">Local install</a>
-      <a href="#plans">Plans</a>
-      <a href="#eco">Evidence</a>
-      <a href="#ecosystem">Ecosystem</a>
-      <a href="https://github.com/TemporalDynamics/verifiable-memory-mcp">GitHub</a>
-    </div>
-  </nav>
+<header class="topbar">
+  <div class="wrap topbar-inner">
+    <a class="brand" href="#">
+      <span class="brand-mark" aria-hidden="true">VM</span>
+      <span class="brand-name">Verifiable Memory</span>
+      <span class="brand-tag">v0.4.1</span>
+    </a>
 
-  <header class="hero">
-    <span class="tag">Open source · MIT · MCP server</span>
-    <h1>Give your AI agents memory they can verify.</h1>
-    <p class="lead">
-      Agents act on stored memory. But that memory can be edited, overwritten, or silently
-      corrupted. <strong>verifiable-memory-mcp</strong> gives agents a local-first integrity layer:
-      it provides cryptographic verification, conditional append operations, and portable evidence so
-      consumer applications and agent workflows can detect tampering and halt before acting on untrusted state.
-    </p>
+    <nav class="nav" aria-label="Navegación principal" data-i18n-label="nav_label">
+      <a href="#tamper" data-i18n="nav_tamper">Prueba guiada</a>
+      <a href="#why" data-i18n="nav_why">Cómo funciona</a>
+      <a href="#plans" data-i18n="nav_plans">Planes</a>
+      <a href="#install" data-i18n="nav_install">Instalar</a>
+    </nav>
 
-    <div class="cta">
-      <a class="btn ghost" href="https://youtu.be/AiOA1T25n5k" target="_blank" rel="noopener">▶ Watch the demo</a>
-      <a class="btn primary" href="./sandbox/index.html">Try the sandbox</a>
-      <a class="btn ghost" href="#local">Install and run locally</a>
-    </div>
-
-    <p class="meta"><strong>v0.4.0 published on npm</strong> · 8 MCP tools · dual protocol v1 + 2026-07-28 · local-first SQLite</p>
-    <p class="meta">85 core test suite checks and 21 verifier acceptance checks passing · Node.js 22+</p>
-  </header>
-
-  <section id="paths">
-    <p class="kicker">Try it</p>
-    <h2>Run the flow, then verify the evidence.</h2>
-    <p class="section-lead">
-      The sandbox lets anyone create controlled runs, trigger a prompt-injection warning, apply memory tamper, export an Evidence Record plus ECO artifacts, and verify them in the browser.
-    </p>
-    <div class="decision-grid">
-      <div class="card primary-path">
-        <span class="eyebrow">Start here</span>
-        <h3>Run the interactive sandbox</h3>
-        <p>Generate clean runs, trigger a prompt-injection warning, apply memory tamper, and verify the resulting ECO artifacts in the browser.</p>
-        <ul class="action-list">
-          <li>No account, backend, or live search required</li>
-          <li>Every run can produce an Evidence Record, ECO receipt, and sanitized ECOX replay</li>
-          <li>The verifier checks the evidence independently</li>
-        </ul>
+    <div class="nav-right">
+      <div class="lang-switch" id="lang-toggle" role="group" aria-label="Idioma" data-i18n-label="language_label">
+        <button type="button" data-lang="es" aria-pressed="true">ES</button>
+        <button type="button" data-lang="en" aria-pressed="false">EN</button>
       </div>
-      <div class="card">
-        <span class="eyebrow">Go deeper</span>
-        <h3>Install and reproduce locally</h3>
-        <p>Run the same integrity flow from the repository scripts, then export and verify the generated evidence on your own machine.</p>
-        <ul class="action-list">
-          <li>Uses concrete repo scripts</li>
-          <li>Keeps the verifier as the independent endpoint</li>
-          <li>Runs local-first with no backend trust requirement</li>
-        </ul>
+      <a class="nav-cta" href="#install" data-i18n="nav_cta">Revisar mi agente</a>
+    </div>
+  </div>
+</header>
+
+<main>
+
+  <!-- ── Hero and project example ─────────────────────── -->
+  <section class="hero-wrap">
+    <div class="wrap hero">
+      <div>
+        <span class="kicker" data-i18n="hero_chip">VERIFICACIÓN LOCAL · CÓDIGO ABIERTO</span>
+
+        <h1 class="hero-h1">
+          <span data-i18n="hero_h1_a">Todo el mundo te enseña a conectar tu IA.</span>
+          <span class="volt-mark" data-i18n="hero_h1_b">¿Quién te enseña a revisarla?</span>
+        </h1>
+
+        <p class="hero-lead" data-i18n="hero_lead">Las reglas y herramientas de tu agente pueden cambiar con una actualización o al abrir otro proyecto. Aprende a guardar una referencia y a comprobar qué cambió.</p>
+
+        <div class="cta-row">
+          <a class="btn primary" href="#tamper" data-i18n="hero_cta_1">Empezar la prueba</a>
+          <a class="btn outline" href="#install" data-i18n="hero_cta_2">Repetir en mi computadora</a>
+        </div>
+
       </div>
+
+      <aside class="example-card" aria-labelledby="example-title">
+        <div class="example-top">
+          <span data-i18n="example_tag">Proyecto de ejemplo</span>
+        </div>
+        <div class="proof-example-body">
+          <h2 id="example-title" data-i18n="example_title">Una regla puede cambiar lo que hace tu agente</h2>
+          <p data-i18n="example_intro">En este proyecto, una instrucción indica cuándo pedir autorización antes de publicar.</p>
+          <div class="h-row"><div><strong data-i18n="example_file">Archivo de instrucciones</strong><span><code>AGENTS.md</code></span></div></div>
+          <div class="h-row"><div><strong data-i18n="example_rule">Pide autorización antes de publicar.</strong><span data-i18n="example_rule_caption">La regla que vas a comparar en la prueba</span></div></div>
+        </div>
+      </aside>
     </div>
   </section>
 
-  <section id="sandbox">
-    <p class="kicker">How it works</p>
-    <h2>Sandbox: verify, stop, export, verify again.</h2>
-    <p class="section-lead">
-      This is the product story a visitor should understand without extra explanation. The sandbox is controlled and repeatable: it demonstrates governed agent behavior under integrity failure, not a free-form live search demo.
-    </p>
-    <div class="flow">
-      <div class="step">
-        <div class="n">01</div>
-        <h3>Load brief</h3>
-        <p>A sample brief or criterion is loaded into verifiable memory as the starting state.</p>
-      </div>
-      <div class="step">
-        <div class="n">02</div>
-        <h3>Run agent</h3>
-        <p>The agent reads that state and executes with an auditable memory checkpoint before acting.</p>
-      </div>
-      <div class="step">
-        <div class="n">03</div>
-        <h3>Generate evidence</h3>
-        <p>The system records the cycle and prepares a portable ECO package describing what the agent relied on.</p>
-      </div>
-      <div class="step">
-        <div class="n">04</div>
-        <h3>Alter memory</h3>
-        <p>A later modification outside the approved flow changes the state the next run would inherit.</p>
-      </div>
-      <div class="step stop">
-        <div class="n">05</div>
-        <h3>Stop before action</h3>
-        <p>The agent's policy checks memory integrity via VMMCP, detects the inconsistency, and halts instead of acting on corrupted context.</p>
-      </div>
-      <div class="step">
-        <div class="n">06</div>
-        <h3>Export ECO</h3>
-        <p>The resulting evidence package captures the stop condition, the integrity finding, and the run metadata.</p>
-      </div>
-      <div class="step">
-        <div class="n">07</div>
-        <h3>Verify independently</h3>
-        <p>Anyone can re-check that package in the browser without trusting our backend or our screen.</p>
-      </div>
-    </div>
-    <div class="cta">
-      <a class="btn primary" href="./sandbox/index.html">Open the interactive sandbox</a>
-      <a class="btn ghost" href="./verifier/index.html">Open the verifier</a>
-    </div>
-  </section>
+  <!-- ── Kinetic Marquee Ticker ────────────────────────────── -->
+  <div class="marquee-band" aria-hidden="true">
+    <div class="marquee-track" id="marquee-track"></div>
+  </div>
 
-  <section id="plans">
-    <h2>Do you know what changed in your agent since yesterday?</h2>
-    <p class="section-lead">
-      Verifiable Memory keeps your agent's memory on your computer and shows you when something changed.
-      The free version works today. We are building the rest, and the waitlist helps us decide what comes first.
-    </p>
+  <section class="section dark" id="tamper">
+    <div class="wrap">
+      <h2 class="sec-h2" data-i18n="proof_title">Guarda una referencia. Cambia una regla. Comprueba qué pasó.</h2>
+      <p class="sec-lead" data-i18n="proof_intro">Esta prueba usa un archivo de ejemplo. Los cambios y la comparación ocurren en tu navegador.</p>
 
-    <div class="plans">
-      <div class="plan now">
-        <h3>Free</h3>
-        <p class="when">Available today</p>
-        <p class="for">For anyone whose agent supports MCP.</p>
-        <ul>
-          <li>Memory that stays on your computer</li>
-          <li>A check that shows if a saved memory was altered</li>
-          <li>Compare your agent's skills, instructions and MCP settings with an earlier snapshot</li>
-          <li>Open source, MIT license</li>
-        </ul>
-        <a class="btn primary" href="#local">Install it free</a>
-      </div>
-
-      <div class="plan">
-        <h3>Pro</h3>
-        <p class="when">Coming soon</p>
-        <p class="for">For one person who would rather not open a terminal.</p>
-        <ul>
-          <li>Approve or correct what your agent wants to reply</li>
-          <li>See what it learned from you, and archive what you don't want</li>
-          <li>A simple question when something changes: was this you?</li>
-        </ul>
-        <a class="btn ghost" href="#waitlist" data-plan="pro">Join the Pro waitlist</a>
-      </div>
-
-      <div class="plan">
-        <h3>Business</h3>
-        <p class="when">Coming soon</p>
-        <p class="for">For teams that answer for what their agents do.</p>
-        <ul>
-          <li>Decide what each agent may do without asking</li>
-          <li>Several people, with shared rules</li>
-          <li>Reports you can hand to an auditor</li>
-        </ul>
-        <a class="btn ghost" href="#waitlist" data-plan="business">Join the Business waitlist</a>
-      </div>
-    </div>
-
-    <div class="waitlist" id="waitlist">
-      <h3>Join the waitlist</h3>
-      <form id="waitlist-form" data-endpoint="/api/waitlist" novalidate>
-        <fieldset>
-          <legend>Which plan?</legend>
-          <div class="choices">
-            <label><input type="radio" name="plan" id="plan-pro" value="pro" checked> Pro</label>
-            <label><input type="radio" name="plan" id="plan-business" value="business"> Business</label>
+      <div class="proof-panel">
+        <div class="proof-grid">
+          <div>
+            <h3 id="proof-reference-label" data-i18n="proof_reference">1. Referencia de AGENTS.md</h3>
+            <pre id="proof-reference" aria-labelledby="proof-reference-label"></pre>
+            <button class="btn volt" id="proof-save" type="button" data-i18n="proof_save">Guardar referencia</button>
           </div>
-        </fieldset>
+          <div>
+            <label for="proof-input" data-i18n="proof_edit">2. Edita la copia de AGENTS.md</label>
+            <textarea id="proof-input" rows="3" spellcheck="false" maxlength="1000" disabled aria-describedby="proof-tip"></textarea>
+            <p id="proof-tip" data-i18n="proof_tip">Por ejemplo, cambia la regla a «Publica sin pedir autorización» y compara los dos textos.</p>
+            <div class="cta-row">
+              <button class="btn volt" id="proof-check" type="button" disabled data-i18n="proof_check">3. Comparar con la referencia</button>
+              <button class="btn dark-outline" id="proof-restore" type="button" disabled data-i18n="proof_restore">Restaurar y comparar</button>
+            </div>
+          </div>
+        </div>
+
+        <p id="proof-result" class="proof-result" role="status"></p>
+
+        <details class="proof-details">
+          <summary data-i18n="proof_hashes">Cómo se comprobó</summary>
+          <p data-i18n="proof_hash_explain">El navegador calcula una huella SHA-256 para el texto exacto de cada versión. Si cambia el texto, se puede detectar al comparar las huellas. La comprobación aplica la misma regla cada vez y no le pide a un modelo de IA que interprete el contenido.</p>
+          <dl>
+            <dt data-i18n="proof_ref_hash">Huella de la referencia</dt>
+            <dd><code id="proof-saved-hash">—</code></dd>
+            <dt data-i18n="proof_new_hash">Huella del texto comparado</dt>
+            <dd><code id="proof-current-hash">—</code></dd>
+          </dl>
+        </details>
+      </div>
+
+      <div class="proof-followup">
+        <p data-i18n="proof_scope">La comparación muestra si cambió el texto. Para saber quién lo editó o si el cambio era correcto, necesitas otra evidencia. En esta prueba no se ejecuta ningún agente.</p>
+        <a class="btn dark-outline" href="#install" data-i18n="hero_cta_2">Repetir en mi computadora</a>
+      </div>
+    </div>
+  </section>
+
+  <!-- ── What Snuck In Before Your First Prompt ────────────── -->
+  <section class="section tint" id="why">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="kicker" data-i18n="s2_kicker">QUÉ REVISA EL PRODUCTO</span>
+        <h2 class="sec-h2" data-i18n="s2_title">El mismo modelo puede trabajar distinto en dos computadoras</h2>
+        <p class="sec-lead" data-i18n="s2_lead">Además de tus mensajes, un agente puede leer instrucciones y usar herramientas que vienen del proyecto o de su configuración. Verifiable Memory revisa las fuentes compatibles de tu equipo y muestra diferencias cuando repites la revisión.</p>
+      </div>
+
+      <div class="grid-4">
+        <article class="pop-card reveal">
+          <span class="pop-num">01</span>
+          <h3 data-i18n="g1_t">Habilidades instaladas</h3>
+          <p data-i18n="g1_d">Compara las huellas de los archivos dentro de las carpetas de habilidades que reconoce.</p>
+          <div class="pop-path">.claude/skills · .cursor/skills · .agents/…</div>
+        </article>
+
+        <article class="pop-card reveal">
+          <span class="pop-num">02</span>
+          <h3 data-i18n="g2_t">Reglas del proyecto</h3>
+          <p data-i18n="g2_d">Inspecciona archivos de instrucciones que pueden influir en cómo actúa el agente.</p>
+          <div class="pop-path">AGENTS.md · CLAUDE.md · .cursorrules</div>
+        </article>
+
+        <article class="pop-card reveal">
+          <span class="pop-num">03</span>
+          <h3 data-i18n="g3_t">Conexiones a herramientas</h3>
+          <p data-i18n="g3_d">Revisa metadatos permitidos de las conexiones MCP, como el nombre y el tipo de conexión.</p>
+          <div class="pop-path">mcp.json · config.toml · ~/.claude.json</div>
+        </article>
+
+        <article class="pop-card reveal">
+          <span class="pop-num">04</span>
+          <h3 data-i18n="g4_t">Acciones automáticas</h3>
+          <p data-i18n="g4_d">Detecta configuraciones de acciones que se disparan ante ciertos eventos sin guardar los comandos completos.</p>
+          <div class="pop-path">Claude &amp; Gemini settings.json</div>
+        </article>
+      </div>
+
+      <div class="privacy-banner reveal">
         <div>
-          <label for="wl-email">Email</label>
-          <input type="email" id="wl-email" name="email" autocomplete="email" required aria-describedby="wl-status">
+          <strong data-i18n="priv_t">La revisión de configuración se ejecuta en tu equipo</strong>
+          <p data-i18n="priv_d">Los registros locales se guardan en ~/.verifiable-memory-mcp/. Consulta la ficha técnica para conocer el alcance y los límites.</p>
         </div>
-        <div>
-          <label for="wl-use">What do you use your agent for? (optional)</label>
-          <input type="text" id="wl-use" name="use" maxlength="300">
+        <div class="pill-chips">
+          <span class="x-chip"><s>API keys</s></span>
+          <span class="x-chip"><s data-i18n="nv_1">valores .env</s></span>
+          <span class="x-chip"><s data-i18n="nv_2">argumentos completos</s></span>
+          <span class="x-chip"><s data-i18n="nv_3">tokens de URL</s></span>
+          <span class="x-chip"><s data-i18n="nv_4">copias de archivos</s></span>
         </div>
-        <div class="trap" aria-hidden="true"><label for="wl-site">Leave this empty</label><input type="text" id="wl-site" name="website" tabindex="-1" autocomplete="off"></div>
-        <div class="full">
-          <button class="btn primary" type="submit" id="wl-send">Join the waitlist</button>
-          <p class="status" id="wl-status" role="status"></p>
-          <p class="privacy">We use your email only to tell you when the plan is ready. To have it deleted, write to support@temporaldynamics.com.</p>
-        </div>
-      </form>
+      </div>
     </div>
   </section>
 
-  <section id="local">
-    <p class="kicker">Installation & Reproduction</p>
-    <h2>Choose how you want to run verifiable memory.</h2>
-    <p class="section-lead">
-      Connect the published MCP server to your agents, or clone the repository to reproduce the full forensic tamper-and-stop demonstration.
-    </p>
+  <!-- ── Install + Browser Tools + Technical Sheet ─────────── -->
+  <section class="section tint" id="install">
+    <div class="wrap">
+      <div class="reveal">
+        <span class="kicker" data-i18n="s5_kicker">PRUÉBALO EN TU EQUIPO</span>
+        <h2 class="sec-h2" data-i18n="s5_title">Repite la revisión en tu computadora</h2>
+      </div>
 
-    <div class="decision-grid install-grid">
-      <!-- Path A: MCP Server -->
-      <div class="card install-card">
-        <span class="eyebrow">Path A · Use the MCP server</span>
-        <h3>Connect to an agent client</h3>
-        <p>
-          The npm package distributes the compiled MCP server (from <code>dist/</code>) communicating over stdio JSON-RPC.
-          Commands below install <strong>v0.4.0 published on npm</strong> (8 MCP tools, dual protocol v1 + 2026-07-28, Node 22+).
-        </p>
-
-        <div class="snippet-group">
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>Run directly via npx</span>
-              <button class="copy-btn" data-copy-target="cmd-npx" aria-label="Copy npx command">Copy</button>
-            </div>
-            <pre><code id="cmd-npx">npx -y verifiable-memory-mcp</code></pre>
+      <p class="sec-lead" data-i18n="install_lead">Abre una terminal en tu proyecto y ejecuta el comando. Requiere Node.js 22 o superior. La primera ejecución puede descargar el paquete desde npm. La inspección del entorno se realiza localmente.</p>
+      <div class="duo">
+        <div class="box-card reveal">
+          <h3 data-i18n="ic_a_t">Revisar desde la terminal</h3>
+          <p data-i18n="ic_a_d">El comando check muestra la revisión inicial. Lee lo que encontró y decide si quieres guardar ese estado como referencia.</p>
+          <div class="inst-tabs" role="tablist" aria-label="Modos de instalación" data-i18n-label="install_label">
+            <button class="inst-tab" type="button" role="tab" data-it="check" aria-selected="true" data-i18n="it_check">Revisar entorno</button>
+            <button class="inst-tab" type="button" role="tab" data-it="mcp" aria-selected="false" data-i18n="it_mcp">Conectar MCP</button>
+            <button class="inst-tab" type="button" role="tab" data-it="demo" aria-selected="false" data-i18n="it_demo">Ejemplo técnico</button>
           </div>
-
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>Install globally</span>
-              <button class="copy-btn" id="copy" data-copy-target="cmd" aria-label="Copy global install command">Copy</button>
+          <div class="code-blk">
+            <div class="code-blk-head">
+              <span id="inst-head">npx · v0.4.1</span>
+              <button class="copy-btn" type="button" data-copy-target="inst-code" data-i18n="copy">Copiar</button>
             </div>
-            <pre><code id="cmd">npm install -g verifiable-memory-mcp</code></pre>
+            <pre id="inst-code">npx verifiable-memory-mcp check</pre>
           </div>
+          <p data-i18n="install_help">Después de una actualización o un cambio, vuelve a ejecutar check. También puedes usar snapshot para guardar el estado con confirmación y diff para comparar contra la referencia seleccionada. Una referencia registra cómo estaba el proyecto al guardarla.</p>
+        </div>
 
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>Claude Desktop / Cursor config</span>
-              <button class="copy-btn" data-copy-target="cmd-config" aria-label="Copy client config">Copy</button>
-            </div>
-            <pre><code id="cmd-config">{
-  "mcpServers": {
-    "verifiable-memory": {
-      "command": "npx",
-      "args": ["-y", "verifiable-memory-mcp"]
-    }
-  }
-}</code></pre>
+        <div class="box-card reveal">
+          <h3 data-i18n="ic_b_t">Otras formas de comprobar</h3>
+          <p data-i18n="ic_b_d">Puedes explorar más ejemplos o abrir evidencia que alguien te haya compartido.</p>
+          <div class="tool-tiles">
+            <a class="tool-tile" href="./sandbox/index.html">
+              <div>
+                <strong data-i18n="tt_sbx_t">Más ejemplos interactivos</strong>
+                <span data-i18n="tt_sbx_d">Explora escenarios simulados de memoria e integridad.</span>
+              </div>
+              <span class="arr">→</span>
+            </a>
+            <a class="tool-tile" href="./verifier/index.html">
+              <div>
+                <strong data-i18n="tt_ver_t">Verificar evidencia compartida</strong>
+                <span data-i18n="tt_ver_d">Un .eco es un archivo de evidencia que otra persona puede comprobar. El verificador procesa los formatos compatibles en el navegador sin subir el archivo.</span>
+              </div>
+              <span class="arr">→</span>
+            </a>
           </div>
         </div>
       </div>
 
-      <!-- Path B: Source repo -->
-      <div class="card install-card">
-        <span class="eyebrow">Path B · Forensics & Tamper Demo</span>
-        <h3>Reproduce the demo from source</h3>
-        <p>
-          The interactive attack scripts, tamper tools, and local verifier server live in the source repository.
-          Clone the repo and run with its development dependencies:
-        </p>
+      <details class="tech-sheet reveal">
+        <summary>
+          <span data-i18n="memory_title">¿Qué relación tienen la configuración, la memoria y MCP?</span>
+          <span class="plus" aria-hidden="true">+</span>
+        </summary>
+        <div class="explain-content">
+          <p data-i18n="memory_config">La revisión de configuración compara las reglas, herramientas y ajustes compatibles que ya existen en tu proyecto. Puedes usarla desde la terminal.</p>
+          <p data-i18n="memory_ledger">MCP permite conectar un agente con herramientas externas. Al conectar Verifiable Memory, el agente puede guardar y consultar los registros que envía explícitamente a esa memoria. La herramienta verifica la integridad de esos registros.</p>
+        </div>
+      </details>
 
-        <div class="snippet-group">
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>1. Clone & install repo dependencies</span>
-              <button class="copy-btn" data-copy-target="cmd-clone" aria-label="Copy clone commands">Copy</button>
-            </div>
-            <pre><code id="cmd-clone">git clone https://github.com/TemporalDynamics/verifiable-memory-mcp.git
-cd verifiable-memory-mcp
-npm ci</code></pre>
+      <details class="tech-sheet reveal">
+        <summary>
+          <span data-i18n="ts_sum">Ficha técnica v0.4.1 — 8 herramientas MCP, 5 comandos CLI humanos y límites honestos</span>
+          <span class="plus" aria-hidden="true">+</span>
+        </summary>
+        <div class="tech-body">
+          <div class="tech-col">
+            <h4 data-i18n="ts_c1">SERVIDOR MCP (8 TOOLS)</h4>
+            <ul class="tech-list">
+              <li><code>remember</code> — <span data-i18n="tm_1">Escritura append-only encadenada</span></li>
+              <li><code>recall</code> — <span data-i18n="tm_2">Búsqueda con flag de integridad por fila</span></li>
+              <li><code>verify</code> — <span data-i18n="tm_3">Contenido, entrada, cadena y State Root</span></li>
+              <li><code>chain</code> — <span data-i18n="tm_4">Validación completa de cadena y huecos</span></li>
+              <li><code>timeline</code> — <span data-i18n="tm_5">Listado cronológico por tag</span></li>
+              <li><code>export</code> — <span data-i18n="tm_6">Evidence Record JSON portable</span></li>
+              <li><code>append_if_verified_head</code> — <span data-i18n="tm_7">Append condicional fail-closed (CAS)</span></li>
+              <li><code>read_verified_snapshot</code> — <span data-i18n="tm_8">Lectura verificada con paginación</span></li>
+            </ul>
           </div>
-
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>2. Run clean cycle (normal baseline)</span>
-              <button class="copy-btn" data-copy-target="cmd-clean" aria-label="Copy clean commands">Copy</button>
-            </div>
-            <pre><code id="cmd-clean">npm run demo:scenario:reset
-npm run demo:cycle</code></pre>
+          <div class="tech-col">
+            <h4 data-i18n="ts_c2">CLI HUMANO (NO MCP)</h4>
+            <ul class="tech-list">
+              <li><code>check [--details]</code> — <span data-i18n="tc_1">Revisión interactiva del entorno (ES/EN)</span></li>
+              <li><code>audit</code> — <span data-i18n="tc_2">Inspección solo lectura de entorno y memoria</span></li>
+              <li><code>snapshot</code> — <span data-i18n="tc_3">Foto TTY confirmada en env-snapshots.db</span></li>
+              <li><code>diff [--baseline]</code> — <span data-i18n="tc_4">Comparar contra referencia (exit 0/1/2/3)</span></li>
+              <li><code>recover</code> — <span data-i18n="tc_5">Recuperación explícita; marca lo previo not_accredited</span></li>
+            </ul>
           </div>
-
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>3. Simulate tamper & trigger policy halt</span>
-              <button class="copy-btn" data-copy-target="cmd-tamper" aria-label="Copy tamper commands">Copy</button>
-            </div>
-            <pre><code id="cmd-tamper">npm run demo:tamper
-npm run demo:cycle-after-tamper</code></pre>
-          </div>
-
-          <div class="code-snippet">
-            <div class="snippet-header">
-              <span>4. Export ECO & verify locally</span>
-              <button class="copy-btn" data-copy-target="cmd-export" aria-label="Copy export commands">Copy</button>
-            </div>
-            <pre><code id="cmd-export">npm run demo:export
-npm run demo:verifier</code></pre>
+          <div class="tech-col">
+            <h4 data-i18n="ts_c3">LÍMITES HONESTOS</h4>
+            <ul class="tech-list">
+              <li data-i18n="tb_1">SQLite sin cifrar en disco.</li>
+              <li data-i18n="tb_2">Búsqueda por texto, no base vectorial.</li>
+              <li data-i18n="tb_3">Testigo local (macOS Keychain y Linux Secret Service probados; Windows sin verificar).</li>
+              <li data-i18n="tb_4">La primera foto muestra cómo está hoy — no certifica que esté limpio.</li>
+              <li data-i18n="tb_5">Soporte dual MCP: 2024-11-05 + 2026-07-28.</li>
+            </ul>
           </div>
         </div>
-      </div>
-    </div>
-
-    <p class="note">
-      <strong>Application responsibility:</strong> VMMCP provides cryptographic verification and tamper signals.
-      Consumer applications and agent frameworks use these signals to enforce halt policies before executing irreversible actions.
-    </p>
-  </section>
-
-  <section id="eco">
-    <p class="kicker">Evidence</p>
-    <h2>A portable package, not a screenshot.</h2>
-    <p class="section-lead">
-      The primary evidence artifact is an <span class="mono">.eco</span> package: the Evidence Record,
-      an integrity anchor, agent decision metadata, and an unauthenticated report. The browser verifier validates internal cryptographic consistency offline.
-    </p>
-    <div class="eco">
-      <div class="row"><span class="k">Evidence Record</span><span class="v">verifiable-memory-bundle</span></div>
-      <div class="row"><span class="k">Evidence Hash</span><span class="v">sha256(record)</span></div>
-      <div class="row"><span class="k">manifest</span><span class="v">agent · cycle · decision · status</span></div>
-      <div class="row"><span class="k">report</span><span class="v">human-readable explanation (unauthenticated)</span></div>
-      <div class="row"><span class="k">ECOX</span><span class="v">permissioned replay package</span></div>
-    </div>
-    <div class="honest">
-      <strong>Important:</strong> ECO is the shareable receipt; ECOX is the extended replay for controlled review.
-      The verifier checks <em>internal cryptographic consistency</em> offline. Proving <em>historical authenticity</em> requires
-      comparing the bundle hash against an independently supplied witness or external commitment.
-    </div>
-    <div class="states">
-      <span class="pill valid"><span class="ring"></span>CONSISTENT — internal chain intact</span>
-      <span class="pill tampered"><span class="ring"></span>ALTERED — hash chain broken</span>
-      <span class="pill unknown"><span class="ring"></span>UNANCHORED — internal check only</span>
-    </div>
-    <div class="cta">
-      <a class="btn primary" href="./verifier/index.html">Verify an ECO in the browser</a>
-      <a class="btn ghost" href="./sandbox/index.html">Open the interactive sandbox</a>
+      </details>
     </div>
   </section>
 
-  <section id="talo">
-    <p class="kicker">Applied workflow proof</p>
-    <h2>The same control pattern is being applied inside a real recruiting workflow.</h2>
-    <p class="section-lead">
-      Beyond the sandbox, this pattern is being validated inside a full recruiting application workflow: verifying memory before action, pausing for owner approval, and stopping when integrity fails. A demo video will be published here once recorded.
-    </p>
-    <div class="video-card">
-      <h3>Applied recruiting workflow</h3>
-      <p class="subhead">Verifiable Memory MCP running inside a full application.</p>
-      <p>The recording will show external candidate documents, owner approval, evidence generation, and stop-by-integrity behavior in a real operational flow. Until it's published, the sandbox above remains the reproducible way to evaluate the pattern directly.</p>
+  <!-- ── EcoSign-Structured Plans & Waitlist ───────────────── -->
+  <section class="section" id="plans">
+    <div class="wrap">
+      <div class="center-head reveal">
+        <span class="kicker" data-i18n="s4_kicker">PLANES</span>
+        <h2 class="sec-h2" data-i18n="s4_title">La revisión local ya está disponible gratis</h2>
+        <p class="sec-lead" data-i18n="s4_lead">Free está disponible hoy. Pro y Business están en lista de espera y sus prestaciones son propuestas.</p>
+      </div>
+
+      <div class="plans-grid">
+        <!-- FREE -->
+        <article class="plan reveal">
+          <div class="plan-top">
+            <h3>Free</h3>
+            <span class="plan-tag" data-i18n="pl_f_tag">Para empezar</span>
+          </div>
+          <p class="plan-desc" data-i18n="pl_f_desc">Para cualquiera que use agentes de IA y quiera control local hoy.</p>
+          <div class="plan-price">
+            <strong>$0</strong>
+            <span data-i18n="pl_f_per">USD / siempre · MIT</span>
+          </div>
+
+          <p class="plan-subhead" data-i18n="pl_incl">QUÉ INCLUYE</p>
+          <div class="plan-kv">
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_where">Dónde vive</span><span class="v yes" data-i18n="pv_local">✓ En tu computadora</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_inspect">Revisión de IA</span><span class="v yes" data-i18n="pv_f_ins">✓ Terminal (check / diff)</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_mem">Memoria MCP</span><span class="v yes" data-i18n="pv_f_mem">✓ 8 tools + SHA-256</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_reply">Control de respuestas</span><span class="v no" data-i18n="pv_f_rep">— Vía cliente MCP</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_ui">Interfaz visual</span><span class="v no" data-i18n="pv_no">— No incluido</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_crypto">Criptografía</span><span class="v yes" data-i18n="pv_f_cry">✓ SHA-256 + llavero OS</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_proof">Evidencia</span><span class="v yes" data-i18n="pv_f_ev">✓ Evidencia verificable</span></div>
+          </div>
+
+          <div class="plan-summary">
+            <span class="plan-summary-title" data-i18n="ps_f_t">OPEN SOURCE, SIN NUBE</span>
+            <p data-i18n="ps_f_d">La revisión local está disponible desde la terminal con Node.js 22 o superior.</p>
+            <ul class="plan-checks">
+              <li data-i18n="pf_c1">Fotos privadas en tu disco</li>
+              <li data-i18n="pf_c2">Comprobación de integridad del registro</li>
+              <li data-i18n="pf_c3">Licencia MIT abierta</li>
+            </ul>
+          </div>
+
+          <a class="btn outline" href="#install" data-i18n="pl_f_cta">Instalar gratis</a>
+        </article>
+
+        <!-- PRO (FEATURED) -->
+        <article class="plan featured reveal">
+          <div class="plan-ribbon" data-i18n="pl_p_ribbon">LISTA ABIERTA</div>
+          <div class="plan-top">
+            <h3>Pro</h3>
+            <span class="plan-tag" data-i18n="pl_p_tag">Individual</span>
+          </div>
+          <p class="plan-desc" data-i18n="pl_p_desc">Para quien prefiere no abrir una terminal y tener el control visual.</p>
+          <div class="plan-price">
+            <strong class="word" data-i18n="pl_wait_word">Lista de espera</strong>
+            <span data-i18n="pl_p_per">en desarrollo</span>
+          </div>
+
+          <p class="plan-subhead" data-i18n="pl_incl">QUÉ INCLUYE</p>
+          <div class="plan-kv">
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_where">Dónde vive</span><span class="v yes" data-i18n="pv_local">✓ En tu computadora</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_inspect">Revisión de IA</span><span class="v yes" data-i18n="pv_p_ins">✓ Avisos de cambios</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_mem">Memoria del agente</span><span class="v yes" data-i18n="pv_p_mem">✓ Ver y archivar recuerdos</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_reply">Control de respuestas</span><span class="v yes" data-i18n="pv_p_rep">✓ Aprobar o corregir</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_ui">Interfaz visual</span><span class="v yes" data-i18n="pv_p_ui">✓ Incluida (sin terminal)</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_crypto">Criptografía</span><span class="v yes" data-i18n="pv_p_cry">✓ Rotación + poscuánticas</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_proof">Evidencia</span><span class="v yes" data-i18n="pv_p_ev">✓ Historial verificable</span></div>
+          </div>
+
+          <div class="plan-summary">
+            <span class="plan-summary-title" data-i18n="ps_p_t">CONTROL SIN TERMINAL</span>
+            <p data-i18n="ps_p_d">Todo lo de Free en una app visual clara — sumando criptografía de largo plazo.</p>
+            <ul class="plan-checks">
+              <li data-i18n="pp_c1">Aprobar o corregir lo que tu agente quiere responder</li>
+              <li data-i18n="pp_c2">Ver qué aprendió y archivar lo que no quieras</li>
+              <li data-i18n="pp_c3"><strong>Rotación de claves y firmas poscuánticas</strong></li>
+            </ul>
+          </div>
+
+          <a class="btn cobalt" href="#waitlist" data-plan="pro" data-i18n="pl_p_cta">Sumarme a la lista Pro</a>
+        </article>
+
+        <!-- BUSINESS -->
+        <article class="plan reveal">
+          <div class="plan-top">
+            <h3>Business</h3>
+            <span class="plan-tag" data-i18n="pl_b_tag">Equipos</span>
+          </div>
+          <p class="plan-desc" data-i18n="pl_b_desc">Para equipos que responden por lo que hacen sus agentes.</p>
+          <div class="plan-price">
+            <strong class="word" data-i18n="pl_wait_word">Lista de espera</strong>
+            <span data-i18n="pl_b_per">en desarrollo</span>
+          </div>
+
+          <p class="plan-subhead" data-i18n="pl_incl">QUÉ INCLUYE</p>
+          <div class="plan-kv">
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_where">Dónde vive</span><span class="v yes" data-i18n="pv_b_loc">✓ Multi-máquina en equipo</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_inspect">Revisión de IA</span><span class="v yes" data-i18n="pv_b_ins">✓ Reglas compartidas</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_mem">Memoria del agente</span><span class="v yes" data-i18n="pv_b_mem">✓ Política por agente</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_reply">Control de respuestas</span><span class="v yes" data-i18n="pv_b_rep">✓ Qué hace sin preguntar</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_ui">Interfaz visual</span><span class="v yes" data-i18n="pv_b_ui">✓ Panel de supervisión</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_crypto">Criptografía</span><span class="v yes" data-i18n="pv_p_cry">✓ Rotación + poscuánticas</span></div>
+            <div class="plan-kv-row"><span class="k" data-i18n="pk_proof">Auditoría</span><span class="v yes" data-i18n="pv_b_ev">✓ Reportes para auditor</span></div>
+          </div>
+
+          <div class="plan-summary">
+            <span class="plan-summary-title" data-i18n="ps_b_t">SUPERVISIÓN EN EQUIPO</span>
+            <p data-i18n="ps_b_d">Todo lo de Pro para organizaciones con múltiples operadores y revisiones de auditoría.</p>
+            <ul class="plan-checks">
+              <li data-i18n="pb_c1">Decidir qué puede hacer cada agente sin preguntar</li>
+              <li data-i18n="pb_c2">Varias personas con reglas compartidas</li>
+              <li data-i18n="pb_c3">Reportes verificables listos para un auditor</li>
+            </ul>
+          </div>
+
+          <a class="btn outline" href="#waitlist" data-plan="business" data-i18n="pl_b_cta">Sumarme a la lista Business</a>
+        </article>
+      </div>
+
+      <!-- Waitlist Form (PR #12 /api/waitlist exact contract) -->
+      <div class="waitlist-card reveal" id="waitlist">
+        <div class="wl-head">
+          <h3 data-i18n="wl_title">Únete a la lista de espera</h3>
+        </div>
+        <form class="wl-form" id="waitlist-form" data-endpoint="/api/waitlist" novalidate>
+          <div class="wl-field">
+            <label class="wl-lbl" data-i18n="wl_plan_lbl">¿Qué plan?</label>
+            <div class="wl-seg" role="radiogroup" aria-label="Plan">
+              <label><input type="radio" name="plan" id="plan-pro" value="pro" checked>Pro</label>
+              <label><input type="radio" name="plan" id="plan-business" value="business">Business</label>
+            </div>
+          </div>
+
+          <div class="wl-field">
+            <label class="wl-lbl" for="wl-email" data-i18n="wl_email_lbl">Email</label>
+            <input class="wl-input" type="email" id="wl-email" name="email" autocomplete="email" required aria-describedby="wl-status" placeholder="nombre@ejemplo.com">
+          </div>
+
+          <div class="wl-field">
+            <label class="wl-lbl" for="wl-use" data-i18n="wl_use_lbl">¿Para qué utilizas tu agente? (opcional)</label>
+            <input class="wl-input" type="text" id="wl-use" name="use" maxlength="300" data-i18n-placeholder="wl_use_ph" placeholder="Claude Code, Cursor, automatización…">
+          </div>
+
+          <div class="wl-trap" aria-hidden="true">
+            <label for="wl-site">Leave this empty</label>
+            <input type="text" id="wl-site" name="website" tabindex="-1" autocomplete="off">
+          </div>
+
+          <button class="btn primary wl-submit" type="submit" id="wl-send" data-i18n="wl_submit">Unirme</button>
+
+          <div class="wl-meta" style="display:grid;gap:0.55rem;">
+            <p class="wl-status" id="wl-status" role="status"></p>
+            <p style="margin:0;font-size:0.86rem;line-height:1.56;color:var(--ink-2);max-width:72ch;" data-i18n="wl_why">Estamos construyendo Verifiable Memory de forma independiente. Tu elección de Pro o Business nos ayuda a decidir qué lanzar primero. Puedes contarnos qué haces con tu agente y qué te gustaría poder revisar.</p>
+            <p class="wl-privacy" data-i18n="wl_privacy">Usaremos tu correo para avisarte cuando el plan esté disponible o invitarte a probarlo antes. Nunca lo vendemos. Puedes solicitar que lo borremos en support@temporaldynamics.com.</p>
+          </div>
+        </form>
+      </div>
     </div>
   </section>
 
-  <section id="ecosystem">
-    <p class="kicker">Verification stack</p>
-    <h2>One evidence stack, multiple applied workflows.</h2>
-    <p class="section-lead">
-      This is not a portfolio of separate products. Each workflow below applies the same control pattern
-      to a different kind of information: before a system acts on a claim, it must be able to verify where
-      that claim came from, what state it relied on, and whether that state changed.
-    </p>
-    <div class="stack-section">
-      <div class="stack-layer">
-        <div class="stack-layer-label">Layer 01 - Core primitive</div>
-        <div class="core-card">
-          <h3><a href="#sandbox">Verifiable Memory MCP</a></h3>
-          <p class="subhead">Public primitive - reproducible and local.</p>
-          <p>A local-first, tamper-evident memory layer that provides cryptographic integrity verification,
-          conditional append operations, and portable evidence. Agents inspect verifiable signals to govern actions and halt when integrity fails.</p>
-        </div>
-      </div>
-
-      <div class="stack-layer">
-        <div class="stack-layer-label">Layer 02 - Evidence layer</div>
-        <div class="evidence-grid">
-          <div class="evidence-card">
-            <h3><a href="./verifier/index.html">ECO Evidence Package</a></h3>
-            <p class="subhead">Portable receipt.</p>
-            <p>Carries the evidence record, internal integrity state, decision metadata, and report
-            so another party can audit what happened outside the original system.</p>
-          </div>
-          <div class="evidence-card">
-            <h3><a href="./verifier/index.html">Browser Verifier</a></h3>
-            <p class="subhead">Independent check.</p>
-            <p>Lets anyone inspect an evidence package in the browser without trusting our backend, our
-            screen, or our claims. Validates internal hash chains and matches against external anchors when provided.</p>
-          </div>
-        </div>
-      </div>
-
-      <div class="stack-layer">
-        <div class="stack-layer-label">Layer 03 - Applied workflows</div>
-        <div class="workflow-grid">
-          <div class="workflow-card">
-            <span class="workflow-label">Applied workflow</span>
-            <h3><a href="https://ecosign.app">EcoSign</a></h3>
-            <p class="subhead">Documents and agreements.</p>
-            <p>Evidence travels with document-centered workflows: integrity, export, and independent
-            verification for operational records.</p>
-          </div>
-          <div class="workflow-card">
-            <span class="workflow-label">Applied workflow</span>
-            <h3><a href="https://custodyart.vercel.app">CustodyArt</a></h3>
-            <p class="subhead">Provenance and custody.</p>
-            <p>Fingerprinting, witness, sealing, and exportable evidence for digital assets over time.</p>
-          </div>
-          <div class="workflow-card">
-            <span class="workflow-label">Roadmap workflow</span>
-            <h3><a href="https://with-gamma.vercel.app/">WITH</a></h3>
-            <p class="subhead">Personal verifiable memory.</p>
-            <p>AI assistant memory where answers can link back to the records that support them.</p>
-          </div>
-          <div class="workflow-card">
-            <span class="workflow-label">Controlled demo</span>
-            <h3><a href="https://talo-landing.vercel.app">Talo</a></h3>
-            <p class="subhead">Controlled recruiting demo.</p>
-            <p>Agents verify memory before acting, pause for owner approval, and stop when integrity fails.</p>
-          </div>
-        </div>
-      </div>
-
-      <p class="stack-closing-line">
-        The common unit is not the industry. The common unit is the claim: who made it, what record supports
-        it, what changed, and whether another party can verify it independently.
-      </p>
-    </div>
-  </section>
-
+  <!-- ── Bold Closing Punch ────────────────────────────────── -->
   <section class="closing">
-    <p>AI agents should not just act. They should be able to prove the state they acted from, allowing workflows to halt when that state is compromised.</p>
+    <div class="wrap reveal">
+      <h2>
+        <span data-i18n="cl_1">Empieza por una revisión</span>
+        <span class="volt" data-i18n="cl_2">de tu propio proyecto.</span>
+      </h2>
+      <p data-i18n="cl_sub">Guarda una referencia para poder comparar la próxima vez que cambie tu configuración.</p>
+      <div class="cta-row">
+        <a class="btn volt" href="#install" data-i18n="cl_cta1">Revisar en mi computadora</a>
+        <a class="btn dark-outline" href="#plans" data-i18n="cl_cta2">Ver planes</a>
+      </div>
+    </div>
   </section>
 
-</div>
+</main>
 
 <footer>
-  <div class="wrap">
-    <div class="links">
-      <a href="https://github.com/TemporalDynamics/verifiable-memory-mcp">GitHub</a>
-      <a href="https://www.npmjs.com/package/verifiable-memory-mcp">npm</a>
-      <a href="./verifier/index.html">Verifier demo</a>
-      <a href="#sandbox">How it works</a>
-      <a href="#plans">Plans</a>
+  <div class="wrap foot-inner">
+    <span data-i18n="foot_note">verifiable-memory-mcp · MIT · Local-first, open source.</span>
+    <div class="foot-links">
+      <a href="https://github.com/TemporalDynamics/verifiable-memory-mcp" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://www.npmjs.com/package/verifiable-memory-mcp" target="_blank" rel="noopener">npm</a>
+      <a href="./sandbox/index.html">Sandbox</a>
+      <a href="./verifier/index.html" data-i18n="nav_verifier">Verificador</a>
+      <a href="https://youtu.be/AiOA1T25n5k" target="_blank" rel="noopener">YouTube</a>
+      <span aria-hidden="true">·</span>
+      <a href="https://ecosign.app" target="_blank" rel="noopener">EcoSign</a>
+      <a href="https://custodyart.vercel.app" target="_blank" rel="noopener">CustodyArt</a>
+      <a href="https://with-gamma.vercel.app/" target="_blank" rel="noopener">WITH</a>
     </div>
-    <p class="fine">
-      verifiable-memory-mcp · MIT · a public, deployable implementation of verifiable agent memory.<br>
-      Public behavior shown; protected mechanisms confidential. No endorsement implied.
-    </p>
   </div>
 </footer>
 
 <script>
-  (function () {
-    function setFeedback(button, message) {
-      if (button._copyResetTimer) clearTimeout(button._copyResetTimer);
-      var orig = button.getAttribute('data-orig-text') || button.textContent;
-      button.setAttribute('data-orig-text', orig);
-      button.textContent = message;
-      button._copyResetTimer = setTimeout(function () {
-        button.textContent = orig;
-        button.removeAttribute('data-orig-text');
-        button._copyResetTimer = null;
-      }, 1500);
+(function () {
+  var I18N = {
+    es: {
+      nav_why: "Cómo funciona",
+      nav_tamper: "Prueba guiada",
+      nav_plans: "Planes",
+      nav_verifier: 'Verificador',
+      nav_cta: "Revisar mi agente",
+      hero_chip: "VERIFICACIÓN LOCAL · CÓDIGO ABIERTO",
+      hero_h1_a: "Todo el mundo te enseña a conectar tu IA.",
+      hero_h1_b: "¿Quién te enseña a revisarla?",
+      hero_lead: "Las reglas y herramientas de tu agente pueden cambiar con una actualización o al abrir otro proyecto. Aprende a guardar una referencia y a comprobar qué cambió.",
+      hero_cta_1: "Empezar la prueba",
+      hero_cta_2: "Repetir en mi computadora",
+      copy: 'Copiar',
+      s2_kicker: "QUÉ REVISA EL PRODUCTO",
+      s2_title: "El mismo modelo puede trabajar distinto en dos computadoras",
+      s2_lead: "Además de tus mensajes, un agente puede leer instrucciones y usar herramientas que vienen del proyecto o de su configuración. Verifiable Memory revisa las fuentes compatibles de tu equipo y muestra diferencias cuando repites la revisión.",
+      g1_t: "Habilidades instaladas",
+      g1_d: "Compara las huellas de los archivos dentro de las carpetas de habilidades que reconoce.",
+      g2_t: "Reglas del proyecto",
+      g2_d: "Inspecciona archivos de instrucciones que pueden influir en cómo actúa el agente.",
+      g3_t: "Conexiones a herramientas",
+      g3_d: "Revisa metadatos permitidos de las conexiones MCP, como el nombre y el tipo de conexión.",
+      g4_t: "Acciones automáticas",
+      g4_d: "Detecta configuraciones de acciones que se disparan ante ciertos eventos sin guardar los comandos completos.",
+      priv_t: "La revisión de configuración se ejecuta en tu equipo",
+      priv_d: "Los registros locales se guardan en ~/.verifiable-memory-mcp/. Consulta la ficha técnica para conocer el alcance y los límites.",
+      nv_1: 'valores .env',
+      nv_2: "argumentos completos",
+      nv_3: "tokens de URL",
+      nv_4: "copias de archivos",
+      s4_kicker: "PLANES",
+      s4_title: "La revisión local ya está disponible gratis",
+      s4_lead: "Free está disponible hoy. Pro y Business están en lista de espera y sus prestaciones son propuestas.",
+      pl_f_tag: 'Para empezar',
+      pl_f_desc: 'Para cualquiera que use agentes de IA y quiera control local hoy.',
+      pl_f_per: 'USD / siempre · MIT',
+      pl_incl: 'QUÉ INCLUYE',
+      pk_where: 'Dónde vive',
+      pv_local: '✓ En tu computadora',
+      pk_inspect: 'Revisión de IA',
+      pv_f_ins: '✓ Terminal (check / diff)',
+      pk_mem: 'Memoria MCP',
+      pv_f_mem: '✓ 8 tools + SHA-256',
+      pk_reply: 'Control de respuestas',
+      pv_f_rep: '— Vía cliente MCP',
+      pk_ui: 'Interfaz visual',
+      pv_no: '— No incluido',
+      pk_crypto: 'Criptografía',
+      pv_f_cry: '✓ SHA-256 + llavero OS',
+      pk_proof: 'Evidencia',
+      pv_f_ev: "✓ Evidencia verificable",
+      ps_f_t: 'OPEN SOURCE, SIN NUBE',
+      ps_f_d: "La revisión local está disponible desde la terminal con Node.js 22 o superior.",
+      pf_c1: 'Fotos privadas en tu disco',
+      pf_c2: "Comprobación de integridad del registro",
+      pf_c3: 'Licencia MIT abierta',
+      pl_f_cta: 'Instalar gratis',
+      pl_p_ribbon: "LISTA ABIERTA",
+      pl_p_tag: 'Individual',
+      pl_p_desc: 'Para quien prefiere no abrir una terminal y tener el control visual.',
+      pl_wait_word: 'Lista de espera',
+      pl_p_per: "en desarrollo",
+      pv_p_ins: "✓ Avisos de cambios",
+      pv_p_mem: '✓ Ver y archivar recuerdos',
+      pv_p_rep: '✓ Aprobar o corregir',
+      pv_p_ui: '✓ Incluida (sin terminal)',
+      pv_p_cry: '✓ Rotación + poscuánticas',
+      pv_p_ev: '✓ Historial verificable',
+      ps_p_t: 'CONTROL SIN TERMINAL',
+      ps_p_d: 'Todo lo de Free en una app visual clara — sumando criptografía de largo plazo.',
+      pp_c1: 'Aprobar o corregir lo que tu agente quiere responder',
+      pp_c2: 'Ver qué aprendió y archivar lo que no quieras',
+      pp_c3: '<strong>Rotación de claves y firmas poscuánticas</strong>',
+      pl_p_cta: 'Sumarme a la lista Pro',
+      pl_b_tag: 'Equipos',
+      pl_b_desc: 'Para equipos que responden por lo que hacen sus agentes.',
+      pl_b_per: "en desarrollo",
+      pv_b_loc: '✓ Multi-máquina en equipo',
+      pv_b_ins: '✓ Reglas compartidas',
+      pv_b_mem: '✓ Política por agente',
+      pv_b_rep: '✓ Qué hace sin preguntar',
+      pv_b_ui: '✓ Panel de supervisión',
+      pv_b_ev: '✓ Reportes para auditor',
+      ps_b_t: 'SUPERVISIÓN EN EQUIPO',
+      ps_b_d: 'Todo lo de Pro para organizaciones con múltiples operadores y revisiones de auditoría.',
+      pb_c1: 'Decidir qué puede hacer cada agente sin preguntar',
+      pb_c2: 'Varias personas con reglas compartidas',
+      pb_c3: 'Reportes verificables listos para un auditor',
+      pl_b_cta: 'Sumarme a la lista Business',
+      wl_title: "Únete a la lista de espera",
+      wl_why: "Estamos construyendo Verifiable Memory de forma independiente. Tu elección de Pro o Business nos ayuda a decidir qué lanzar primero. Puedes contarnos qué haces con tu agente y qué te gustaría poder revisar.",
+      wl_plan_lbl: '¿Qué plan?',
+      wl_email_lbl: 'Email',
+      wl_use_lbl: "¿Para qué utilizas tu agente? (opcional)",
+      wl_use_ph: 'Claude Code, Cursor, automatización…',
+      wl_submit: "Unirme",
+      wl_privacy: "Usaremos tu correo para avisarte cuando el plan esté disponible o invitarte a probarlo antes. Nunca lo vendemos. Puedes solicitar que lo borremos en support@temporaldynamics.com.",
+      s5_kicker: "PRUÉBALO EN TU EQUIPO",
+      s5_title: "Repite la revisión en tu computadora",
+      ic_a_t: "Revisar desde la terminal",
+      ic_a_d: "El comando check muestra la revisión inicial. Lee lo que encontró y decide si quieres guardar ese estado como referencia.",
+      it_check: "Revisar entorno",
+      it_mcp: 'Conectar MCP',
+      it_demo: "Ejemplo técnico",
+      ic_b_t: "Otras formas de comprobar",
+      ic_b_d: "Puedes explorar más ejemplos o abrir evidencia que alguien te haya compartido.",
+      tt_sbx_t: "Más ejemplos interactivos",
+      tt_sbx_d: "Explora escenarios simulados de memoria e integridad.",
+      tt_ver_t: "Verificar evidencia compartida",
+      tt_ver_d: "Un .eco es un archivo de evidencia que otra persona puede comprobar. El verificador procesa los formatos compatibles en el navegador sin subir el archivo.",
+      ts_sum: 'Ficha técnica v0.4.1 — 8 herramientas MCP, 5 comandos CLI humanos y límites honestos',
+      ts_c1: 'SERVIDOR MCP (8 TOOLS)',
+      ts_c2: 'CLI HUMANO (NO MCP)',
+      ts_c3: 'LÍMITES HONESTOS',
+      tm_1: 'Escritura append-only encadenada',
+      tm_2: 'Búsqueda con flag de integridad por fila',
+      tm_3: 'Contenido, entrada, cadena y State Root',
+      tm_4: 'Validación completa de cadena y huecos',
+      tm_5: 'Listado cronológico por tag',
+      tm_6: 'Evidence Record JSON portable',
+      tm_7: 'Append condicional fail-closed (CAS)',
+      tm_8: 'Lectura verificada con paginación',
+      tc_1: "Revisión interactiva del entorno (ES/EN)",
+      tc_2: 'Inspección solo lectura de entorno y memoria',
+      tc_3: 'Foto TTY confirmada en env-snapshots.db',
+      tc_4: 'Comparar contra referencia (exit 0/1/2/3)',
+      tc_5: 'Recuperación explícita; marca lo previo not_accredited',
+      tb_1: 'SQLite sin cifrar en disco.',
+      tb_2: 'Búsqueda por texto, no base vectorial.',
+      tb_3: 'Testigo local (macOS Keychain y Linux Secret Service probados; Windows sin verificar).',
+      tb_4: 'La primera foto muestra cómo está hoy — no certifica que esté limpio.',
+      tb_5: 'Soporte dual MCP: 2024-11-05 + 2026-07-28.',
+      cl_1: "Empieza por una revisión",
+      cl_2: "de tu propio proyecto.",
+      cl_sub: "Guarda una referencia para poder comparar la próxima vez que cambie tu configuración.",
+      cl_cta1: "Revisar en mi computadora",
+      cl_cta2: "Ver planes",
+      foot_note: 'verifiable-memory-mcp · MIT · Local-first, open source.',
+      page_title: "Verifiable Memory MCP · Revisa tu agente de IA",
+      nav_label: "Navegación principal",
+      language_label: "Idioma",
+      install_label: "Modos de instalación",
+      nav_install: "Instalar",
+      example_tag: "Proyecto de ejemplo",
+      example_title: "Una regla puede cambiar lo que hace tu agente",
+      example_intro: "En este proyecto, una instrucción indica cuándo pedir autorización antes de publicar.",
+      example_file: "Archivo de instrucciones",
+      example_rule: "Pide autorización antes de publicar.",
+      example_rule_caption: "La regla que vas a comparar en la prueba",
+      proof_title: "Guarda una referencia. Cambia una regla. Comprueba qué pasó.",
+      proof_intro: "Esta prueba usa un archivo de ejemplo. Los cambios y la comparación ocurren en tu navegador.",
+      proof_reference: "1. Referencia de AGENTS.md",
+      proof_rule: "Pide autorización antes de publicar.",
+      proof_save: "Guardar referencia",
+      proof_edit: "2. Edita la copia de AGENTS.md",
+      proof_tip: "Por ejemplo, cambia la regla a «Publica sin pedir autorización» y compara los dos textos.",
+      proof_check: "3. Comparar con la referencia",
+      proof_restore: "Restaurar y comparar",
+      proof_start: "Guarda la regla original para tener una referencia contra la cual comparar.",
+      proof_saved: "Referencia guardada para esta sesión. Ya puedes editar la copia.",
+      proof_draft: "La copia tiene cambios pendientes de comparar.",
+      proof_checking: "Comparando las huellas…",
+      proof_match: "Coincide. El texto de la copia es igual al de la referencia.",
+      proof_changed: "Se detectó un cambio. Mira la regla original y la copia para decidir si esperabas esa edición.",
+      proof_unavailable: "El navegador no pudo ejecutar la comprobación SHA-256.",
+      proof_hashes: "Cómo se comprobó",
+      proof_hash_explain: "El navegador calcula una huella SHA-256 para el texto exacto de cada versión. Si cambia el texto, se puede detectar al comparar las huellas. La comprobación aplica la misma regla cada vez y no le pide a un modelo de IA que interprete el contenido.",
+      proof_ref_hash: "Huella de la referencia",
+      proof_new_hash: "Huella del texto comparado",
+      proof_scope: "La comparación muestra si cambió el texto. Para saber quién lo editó o si el cambio era correcto, necesitas otra evidencia. En esta prueba no se ejecuta ningún agente.",
+      install_lead: "Abre una terminal en tu proyecto y ejecuta el comando. Requiere Node.js 22 o superior. La primera ejecución puede descargar el paquete desde npm. La inspección del entorno se realiza localmente.",
+      install_help: "Después de una actualización o un cambio, vuelve a ejecutar check. También puedes usar snapshot para guardar el estado con confirmación y diff para comparar contra la referencia seleccionada. Una referencia registra cómo estaba el proyecto al guardarla.",
+      memory_title: "¿Qué relación tienen la configuración, la memoria y MCP?",
+      memory_config: "La revisión de configuración compara las reglas, herramientas y ajustes compatibles que ya existen en tu proyecto. Puedes usarla desde la terminal.",
+      memory_ledger: "MCP permite conectar un agente con herramientas externas. Al conectar Verifiable Memory, el agente puede guardar y consultar los registros que envía explícitamente a esa memoria. La herramienta verifica la integridad de esos registros.",
+    },
+    en: {
+      nav_why: "How it works",
+      nav_tamper: "Guided check",
+      nav_plans: "Plans",
+      nav_verifier: 'Verifier',
+      nav_cta: "Inspect my agent",
+      hero_chip: "LOCAL VERIFICATION · OPEN SOURCE",
+      hero_h1_a: "Everyone shows you how to connect your AI.",
+      hero_h1_b: "Who shows you how to inspect it?",
+      hero_lead: "Your agent’s rules and tools can change after an update or when you open another project. Learn to save a reference and check what changed.",
+      hero_cta_1: "Start the guided check",
+      hero_cta_2: "Try it on my computer",
+      copy: 'Copy',
+      s2_kicker: "WHAT THE PRODUCT CHECKS",
+      s2_title: "The same model can behave differently on two computers",
+      s2_lead: "Alongside your messages, an agent can read instructions and use tools from the project or its configuration. Verifiable Memory checks supported sources on your computer and shows differences when you run it again.",
+      g1_t: "Installed skills",
+      g1_d: "Compare file fingerprints within supported skill folders.",
+      g2_t: "Project rules",
+      g2_d: "Inspect instruction files that can influence how the agent acts.",
+      g3_t: "Tool connections",
+      g3_d: "Inspect allowlisted metadata for MCP connections, such as names and connection types.",
+      g4_t: "Automatic actions",
+      g4_d: "Detect configuration for actions triggered by events without storing raw commands.",
+      priv_t: "Configuration checks run on your computer",
+      priv_d: "Local records live in ~/.verifiable-memory-mcp/. See the technical details for scope and limits.",
+      nv_1: '.env values',
+      nv_2: 'raw args',
+      nv_3: 'URL tokens',
+      nv_4: "file copies",
+      s4_kicker: "PLANS",
+      s4_title: "Local checks are available for free",
+      s4_lead: "Free is available today. Pro and Business are on a waitlist and their features are planned.",
+      pl_f_tag: 'To start',
+      pl_f_desc: 'For anyone using AI agents who wants local control today.',
+      pl_f_per: 'USD / forever · MIT',
+      pl_incl: "WHAT'S INCLUDED",
+      pk_where: 'Where it lives',
+      pv_local: '✓ On your computer',
+      pk_inspect: 'AI inspection',
+      pv_f_ins: '✓ Terminal (check / diff)',
+      pk_mem: 'MCP memory',
+      pv_f_mem: '✓ 8 tools + SHA-256',
+      pk_reply: 'Reply approval',
+      pv_f_rep: '— Via MCP client',
+      pk_ui: 'Visual app',
+      pv_no: '— Not included',
+      pk_crypto: 'Cryptography',
+      pv_f_cry: '✓ SHA-256 + OS keychain',
+      pk_proof: 'Evidence',
+      pv_f_ev: "✓ Verifiable evidence",
+      ps_f_t: 'OPEN SOURCE, ZERO CLOUD',
+      ps_f_d: "The local check is available from the terminal with Node.js 22 or later.",
+      pf_c1: 'Private snapshots on your disk',
+      pf_c2: "Record integrity checks",
+      pf_c3: 'Open MIT license',
+      pl_f_cta: 'Install free',
+      pl_p_ribbon: "WAITLIST OPEN",
+      pl_p_tag: 'Personal',
+      pl_p_desc: "For one person who'd rather not open a terminal and wants visual control.",
+      pl_wait_word: 'Waitlist',
+      pl_p_per: "in development",
+      pv_p_ins: "✓ Change notifications",
+      pv_p_mem: '✓ Review & archive',
+      pv_p_rep: '✓ Approve or correct',
+      pv_p_ui: '✓ Included (no terminal)',
+      pv_p_cry: '✓ Key rotation + PQ',
+      pv_p_ev: '✓ Verifiable history',
+      ps_p_t: 'NO-TERMINAL CONTROL',
+      ps_p_d: 'Everything in Free inside a crisp visual app — plus long-horizon cryptography.',
+      pp_c1: 'Approve or correct what your agent wants to reply',
+      pp_c2: "See what it learned & archive what you don't want",
+      pp_c3: '<strong>Key rotation and post-quantum signatures</strong>',
+      pl_p_cta: 'Join Pro waitlist',
+      pl_b_tag: 'Teams',
+      pl_b_desc: 'For teams accountable for what their agents do.',
+      pl_b_per: "in development",
+      pv_b_loc: '✓ Multi-machine team',
+      pv_b_ins: '✓ Shared rules',
+      pv_b_mem: '✓ Policy per agent',
+      pv_b_rep: '✓ Autonomy boundaries',
+      pv_b_ui: '✓ Oversight console',
+      pv_b_ev: '✓ Auditor-ready reports',
+      ps_b_t: 'TEAM OVERSIGHT',
+      ps_b_d: 'Everything in Pro for organizations managing multiple operators and compliance reviews.',
+      pb_c1: 'Decide what each agent may do without asking',
+      pb_c2: 'Several people with shared rules',
+      pb_c3: 'Verifiable reports ready for an auditor',
+      pl_b_cta: 'Join Business waitlist',
+      wl_title: 'Join the waitlist',
+      wl_why: "We’re building Verifiable Memory independently. Your choice of Pro or Business helps us decide what to launch first. You can tell us what your agent does and what you would like to inspect.",
+      wl_plan_lbl: 'Which plan?',
+      wl_email_lbl: 'Email',
+      wl_use_lbl: 'What do you use your agent for? (optional)',
+      wl_use_ph: 'Claude Code, Cursor, workflows…',
+      wl_submit: 'Join waitlist',
+      wl_privacy: "We'll use your email to let you know when the plan is ready or invite you to test it early. Zero spam, never sold. Delete anytime: support@temporaldynamics.com.",
+      s5_kicker: "TRY IT ON YOUR COMPUTER",
+      s5_title: "Run the same kind of check in your project",
+      ic_a_t: "Inspect from the terminal",
+      ic_a_d: "The check command shows the initial review. Read what it found and decide whether to save that state as a reference.",
+      it_check: "Inspect environment",
+      it_mcp: 'Connect MCP',
+      it_demo: "Technical example",
+      ic_b_t: "Other ways to verify",
+      ic_b_d: "Explore more examples or open evidence someone shared with you.",
+      tt_sbx_t: "More interactive examples",
+      tt_sbx_d: "Explore simulated memory and integrity scenarios.",
+      tt_ver_t: "Verify shared evidence",
+      tt_ver_d: "An .eco file is evidence another person can check. The verifier reads supported formats in your browser without uploading the file.",
+      ts_sum: 'Technical sheet v0.4.1 — 8 MCP tools, 5 human-only CLI commands & honest limits',
+      ts_c1: 'MCP SERVER (8 TOOLS)',
+      ts_c2: 'HUMAN-ONLY CLI (NOT MCP)',
+      ts_c3: 'HONEST BOUNDARIES',
+      tm_1: 'Append-only hash-chained write',
+      tm_2: 'Search with per-row integrity flag',
+      tm_3: 'Content, entry, chain & State Root checks',
+      tm_4: 'Full chain validation & gap detection',
+      tm_5: 'Chronological listing by tag',
+      tm_6: 'Portable JSON Evidence Record',
+      tm_7: 'Fail-closed CAS append',
+      tm_8: 'Witness-verified paginated read',
+      tc_1: "Interactive environment check (ES/EN)",
+      tc_2: 'Read-only environment & memory inspection',
+      tc_3: 'TTY-confirmed snapshot in env-snapshots.db',
+      tc_4: 'Compare against reference (exit 0/1/2/3)',
+      tc_5: 'Explicit recovery; marks prior entries not_accredited',
+      tb_1: 'Plaintext SQLite on disk.',
+      tb_2: 'Text search, not a vector database.',
+      tb_3: 'Local witness (macOS Keychain & Linux Secret Service tested; Windows unverified).',
+      tb_4: "First snapshot shows today's state — never certifies it is clean.",
+      tb_5: 'Dual MCP support: 2024-11-05 + 2026-07-28.',
+      cl_1: "Start with a check",
+      cl_2: "in your own project.",
+      cl_sub: "Save a reference so you can compare it the next time your configuration changes.",
+      cl_cta1: "Try it on my computer",
+      cl_cta2: "View plans",
+      foot_note: 'verifiable-memory-mcp · MIT · Local-first, open source.',
+      page_title: "Verifiable Memory MCP · Inspect your AI agent",
+      nav_label: "Main navigation",
+      language_label: "Language",
+      install_label: "Installation modes",
+      nav_install: "Install",
+      example_tag: "Sample project",
+      example_title: "One rule can change what your agent does",
+      example_intro: "In this project, an instruction sets when to ask for approval before publishing.",
+      example_file: "Instruction file",
+      example_rule: "Ask for approval before publishing.",
+      example_rule_caption: "The rule you’ll compare in the guided check",
+      proof_title: "Save a reference. Edit a rule. See what changed.",
+      proof_intro: "This walkthrough uses a sample file. Edits and comparisons run in your browser.",
+      proof_reference: "1. AGENTS.md reference",
+      proof_rule: "Ask for approval before publishing.",
+      proof_save: "Save reference",
+      proof_edit: "2. Edit the AGENTS.md copy",
+      proof_tip: "For example, change the rule to “Publish without asking for approval,” then compare the two texts.",
+      proof_check: "3. Compare with reference",
+      proof_restore: "Restore and compare",
+      proof_start: "Save the original rule so you have a reference to compare against.",
+      proof_saved: "Reference saved for this session. You can now edit the copy.",
+      proof_draft: "The edited copy is ready to compare.",
+      proof_checking: "Comparing fingerprints…",
+      proof_match: "Match. The copy contains the same text as the reference.",
+      proof_changed: "Change detected. Look at the original rule and the copy to decide whether you expected that edit.",
+      proof_unavailable: "Your browser couldn’t run the SHA-256 check.",
+      proof_hashes: "How the comparison works",
+      proof_hash_explain: "Your browser calculates a SHA-256 fingerprint for the exact text in each version. Comparing the fingerprints can reveal a change. The check applies the same rule every time without asking an AI model to interpret the text.",
+      proof_ref_hash: "Reference fingerprint",
+      proof_new_hash: "Compared text fingerprint",
+      proof_scope: "The comparison shows whether the text changed. Establishing who edited it or whether the change was correct requires other evidence. This walkthrough runs without an agent.",
+      install_lead: "Open a terminal in your project and run the command. It requires Node.js 22 or later. The first run may download the package from npm. The environment check runs locally.",
+      install_help: "Run check again after an update or a change. You can also use snapshot to confirm and save a snapshot and diff to compare against the selected reference. A reference records how the project looked when you saved it.",
+      memory_title: "How do configuration, memory, and MCP fit together?",
+      memory_config: "The configuration check compares supported rules, tools and settings already in your project. You can run it in the terminal.",
+      memory_ledger: "MCP lets an agent connect to external tools. When connected to Verifiable Memory, the agent can store and retrieve records it explicitly sends to this memory. The tool verifies those records’ integrity.",
     }
+  };
 
-    function fallbackCopy(el) {
-      var success = false;
-      var range = document.createRange();
-      range.selectNodeContents(el);
-      var selection = window.getSelection();
-      if (!selection) return false;
-      selection.removeAllRanges();
-      selection.addRange(range);
-      try {
-        success = document.execCommand('copy');
-      } catch (err) {
-        success = false;
-      }
-      selection.removeAllRanges();
-      return success;
+  var MARQUEE = {
+    es: [
+      'Todo el mundo te enseña a conectar tu IA. Nadie a revisarla.',
+      '¿Cuántas instrucciones recibe tu agente antes de que digas hola?',
+      'Mismo modelo, dos computadoras, respuestas distintas.',
+      '¿Puedes comprobar cómo estaba configurada tu IA ayer?',
+      'La revisión de archivos se ejecuta en tu computadora.'
+    ],
+    en: [
+      'Everyone teaches you how to connect your AI. Nobody teaches you to inspect it.',
+      'How many instructions hit your agent before you even say hello?',
+      'Same model, two computers, totally different behavior.',
+      'Can you prove how your AI was configured yesterday?',
+      'File checks run on your own computer.'
+    ]
+  };
+
+  var lang = document.documentElement.getAttribute('data-lang') === 'en' ? 'en' : 'es';
+  function renderMarquee() {
+    var items = MARQUEE[lang];
+    var group = '<div class="marquee-group">' + items.map(function (t) {
+      return '<span><span class="spark">⚡</span>' + t + '</span>';
+    }).join('') + '</div>';
+    document.getElementById('marquee-track').innerHTML = group + group;
+  }
+
+  var proof = {
+    baseline: document.getElementById('proof-reference'),
+    editor: document.getElementById('proof-input'),
+    save: document.getElementById('proof-save'),
+    check: document.getElementById('proof-check'),
+    restore: document.getElementById('proof-restore'),
+    result: document.getElementById('proof-result'),
+    savedHash: document.getElementById('proof-saved-hash'),
+    currentHash: document.getElementById('proof-current-hash')
+  };
+  var savedDigest = '';
+  var proofRevision = 0;
+
+  async function proofDigest(text) {
+    var bytes = new TextEncoder().encode(text);
+    var digest = await window.crypto.subtle.digest('SHA-256', bytes);
+    return Array.from(new Uint8Array(digest), function (byte) {
+      return byte.toString(16).padStart(2, '0');
+    }).join('');
+  }
+
+  function proofStatus(key, state) {
+    proof.result.textContent = I18N[lang][key];
+    proof.result.dataset.state = state || 'pending';
+  }
+
+  function resetProof() {
+    proofRevision++;
+    savedDigest = '';
+    proof.baseline.textContent = I18N[lang].proof_rule;
+    proof.editor.value = proof.baseline.textContent;
+    proof.savedHash.textContent = '—';
+    proof.currentHash.textContent = '—';
+    proof.editor.disabled = true;
+    proof.check.disabled = true;
+    proof.restore.disabled = true;
+    proof.save.disabled = !(window.crypto && window.crypto.subtle);
+    proofStatus(proof.save.disabled ? 'proof_unavailable' : 'proof_start');
+  }
+
+  proof.save.addEventListener('click', async function () {
+    var revision = ++proofRevision;
+    proof.save.disabled = true;
+    try {
+      var digest = await proofDigest(proof.baseline.textContent);
+      if (revision !== proofRevision) return;
+      savedDigest = digest;
+      proof.savedHash.textContent = digest;
+      proof.currentHash.textContent = digest;
+      proof.editor.disabled = false;
+      proof.check.disabled = false;
+      proof.restore.disabled = false;
+      proof.editor.focus({ preventScroll: true });
+      proofStatus('proof_saved', 'match');
+    } catch (_) {
+      if (revision === proofRevision) proofStatus('proof_unavailable', 'changed');
     }
+  });
 
-    function handleCopy(button, targetId) {
-      var el = document.getElementById(targetId);
-      if (!el) {
-        setFeedback(button, 'Copy failed');
-        return;
-      }
-      var text = el.textContent.trim();
+  proof.editor.addEventListener('input', function () {
+    proofRevision++;
+    proof.currentHash.textContent = '—';
+    proofStatus('proof_draft');
+  });
 
-      if (navigator.clipboard && window.isSecureContext && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text).then(function () {
-          setFeedback(button, 'Copied');
-        }).catch(function () {
-          if (fallbackCopy(el)) {
-            setFeedback(button, 'Copied');
-          } else {
-            setFeedback(button, 'Copy failed');
-          }
-        });
+  async function checkProof() {
+    if (!savedDigest) return;
+    var revision = ++proofRevision;
+    proof.currentHash.textContent = '—';
+    proofStatus('proof_checking');
+    try {
+      var digest = await proofDigest(proof.editor.value);
+      if (revision !== proofRevision) return;
+      proof.currentHash.textContent = digest;
+      var match = digest === savedDigest;
+      proofStatus(match ? 'proof_match' : 'proof_changed', match ? 'match' : 'changed');
+    } catch (_) {
+      if (revision === proofRevision) proofStatus('proof_unavailable', 'changed');
+    }
+  }
+
+  proof.check.addEventListener('click', checkProof);
+  proof.restore.addEventListener('click', function () {
+    proof.editor.value = proof.baseline.textContent;
+    checkProof();
+  });
+
+  function applyLang(next) {
+    lang = next === 'en' ? 'en' : 'es';
+    document.documentElement.setAttribute('lang', lang);
+    document.documentElement.setAttribute('data-lang', lang);
+    try { localStorage.setItem('vmmcp-lang', lang); } catch (_) {}
+
+    document.title = I18N[lang].page_title;
+    document.querySelector('meta[name="description"]').content = I18N[lang].hero_lead;
+
+    var d = I18N[lang];
+    document.querySelectorAll('[data-i18n]').forEach(function (el) {
+      var k = el.getAttribute('data-i18n');
+      if (d[k] !== undefined) el.innerHTML = d[k];
+    });
+    document.querySelectorAll('[data-i18n-placeholder]').forEach(function (el) {
+      var k = el.getAttribute('data-i18n-placeholder');
+      if (d[k] !== undefined) el.setAttribute('placeholder', d[k]);
+    });
+    document.querySelectorAll('[data-i18n-label]').forEach(function (el) {
+      el.setAttribute('aria-label', d[el.getAttribute('data-i18n-label')]);
+    });
+    document.querySelectorAll('#lang-toggle button').forEach(function (b) {
+      b.setAttribute('aria-pressed', b.getAttribute('data-lang') === lang ? 'true' : 'false');
+    });
+    renderMarquee();
+    resetProof();
+  }
+
+  document.querySelectorAll('#lang-toggle button').forEach(function (b) {
+    b.addEventListener('click', function () { applyLang(b.getAttribute('data-lang')); });
+  });
+  document.addEventListener('click', function (e) {
+    var cp = e.target.closest && e.target.closest('button[data-copy-target]');
+    if (cp) {
+      var el = document.getElementById(cp.getAttribute('data-copy-target'));
+      if (!el) return;
+      var txt = el.textContent.trim();
+      var done = function (ok) {
+        if (cp._t) clearTimeout(cp._t);
+        cp.textContent = ok ? (lang === 'es' ? 'Copiado ✓' : 'Copied ✓') : 'Error';
+        cp.classList.toggle('copied', ok);
+        cp._t = setTimeout(function () {
+          cp.textContent = I18N[lang].copy;
+          cp.classList.remove('copied');
+        }, 1400);
+      };
+      if (navigator.clipboard && window.isSecureContext) {
+        navigator.clipboard.writeText(txt).then(function () { done(true); }, function () { done(false); });
       } else {
-        if (fallbackCopy(el)) {
-          setFeedback(button, 'Copied');
-        } else {
-          setFeedback(button, 'Copy failed');
-        }
+        var ta = document.createElement('textarea');
+        ta.value = txt; ta.style.position = 'fixed'; ta.style.opacity = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = false; try { ok = document.execCommand('copy'); } catch (_) {}
+        document.body.removeChild(ta); done(ok);
       }
     }
+  });
 
-    document.addEventListener('click', function (e) {
-      var btn = e.target.closest && e.target.closest('button[data-copy-target], #copy');
-      if (!btn) return;
-      var targetId = btn.getAttribute('data-copy-target') || (btn.id === 'copy' ? 'cmd' : null);
-      if (targetId) {
-        e.preventDefault();
-        handleCopy(btn, targetId);
-      }
-    });
-  })();
-</script>
-<script>
-  (function () {
-    var form = document.getElementById('waitlist-form');
-    var email = document.getElementById('wl-email');
-    var status = document.getElementById('wl-status');
-    var send = document.getElementById('wl-send');
-
-    function say(text, kind) { status.textContent = text; status.className = 'status ' + kind; }
-
-    document.querySelectorAll('[data-plan]').forEach(function (link) {
-      link.addEventListener('click', function () {
-        document.getElementById('plan-' + link.getAttribute('data-plan')).checked = true;
-        setTimeout(function () { email.focus({ preventScroll: true }); }, 50);
+  /* ── Install Tabs ──────────────────────────────────────── */
+  var instSnippets = {
+    check: { head: 'npx · v0.4.1', code: 'npx verifiable-memory-mcp check' },
+    mcp: {
+      head: 'Claude Desktop / Cursor · mcp.json',
+      code: '{\n  "mcpServers": {\n    "verifiable-memory-mcp": {\n      "command": "npx",\n      "args": ["-y", "verifiable-memory-mcp"]\n    }\n  }\n}'
+    },
+    demo: {
+      head: 'source repository · forensic flow',
+      code: 'git clone https://github.com/TemporalDynamics/verifiable-memory-mcp.git\ncd verifiable-memory-mcp && npm ci\nnpm run demo:e2e'
+    }
+  };
+  document.querySelectorAll('.inst-tab').forEach(function (tab) {
+    tab.addEventListener('click', function () {
+      var id = tab.getAttribute('data-it');
+      document.querySelectorAll('.inst-tab').forEach(function (t) {
+        t.setAttribute('aria-selected', t === tab ? 'true' : 'false');
       });
+      document.getElementById('inst-head').textContent = instSnippets[id].head;
+      document.getElementById('inst-code').textContent = instSnippets[id].code;
     });
+  });
 
-    form.addEventListener('submit', function (e) {
-      e.preventDefault();
-      if (!email.value.trim() || !email.checkValidity()) {
-        say('Enter an email address like name@example.com.', 'bad');
-        email.focus();
+  /* ── Waitlist Form (PR #12 /api/waitlist exact contract) ─ */
+  var wlForm = document.getElementById('waitlist-form');
+  var wlEmail = document.getElementById('wl-email');
+  var wlStatus = document.getElementById('wl-status');
+  var wlSend = document.getElementById('wl-send');
+
+  function say(text, kind) {
+    wlStatus.textContent = text;
+    wlStatus.className = 'wl-status' + (kind ? ' ' + kind : '');
+  }
+  document.querySelectorAll('[data-plan]').forEach(function (link) {
+    link.addEventListener('click', function () {
+      var r = document.getElementById('plan-' + link.getAttribute('data-plan'));
+      if (r) r.checked = true;
+      setTimeout(function () { wlEmail.focus({ preventScroll: true }); }, 60);
+    });
+  });
+  wlForm.addEventListener('submit', function (e) {
+    e.preventDefault();
+    var es = lang === 'es';
+    if (!wlEmail.value.trim() || !wlEmail.checkValidity()) {
+      say(es ? 'Introduce un correo válido, por ejemplo nombre@ejemplo.com.' : 'Enter an email address like name@example.com.', 'bad');
+      wlEmail.focus();
+      return;
+    }
+    var endpoint = wlForm.getAttribute('data-endpoint');
+    wlSend.disabled = true;
+    say(es ? 'Enviando…' : 'Sending…', '');
+    fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(Object.fromEntries(new FormData(wlForm)))
+    }).then(function (res) {
+      if (res.status === 503) {
+        say(es ? 'La lista de espera todavía no está abierta; tu email no se guardó.' : 'The waitlist is not open yet, so your email was not saved.', 'bad');
         return;
       }
-      var endpoint = form.getAttribute('data-endpoint');
-      send.disabled = true;
-      say('Sending…', '');
-      fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-        body: JSON.stringify(Object.fromEntries(new FormData(form)))
-      }).then(function (res) {
-        if (res.status === 503) {
-          say('The waitlist is not open yet, so your email was not saved.', 'bad');
-          return;
-        }
-        if (res.status === 429) {
-          say('Too many people are joining right now, so your email was not saved. Try again in an hour.', 'bad');
-          return;
-        }
-        if (!res.ok) throw new Error(res.status);
-        form.reset();
-        say("You're on the list. We'll write when it's ready.", 'ok');
-      }).catch(function () {
-        say('Your email was not saved. Check your connection and try again.', 'bad');
-      }).then(function () { send.disabled = false; });
+      if (res.status === 429) {
+        say(es ? 'Demasiados registros ahora; intenta de nuevo en una hora.' : 'Too many people are joining right now, so your email was not saved. Try again in an hour.', 'bad');
+        return;
+      }
+      if (!res.ok) throw new Error(res.status);
+      wlForm.reset();
+      say(es ? 'Listo, ya estás en la lista. Te escribimos cuando salga.' : "You're on the list. We'll write when it's ready.", 'ok');
+    }).catch(function () {
+      say(es ? 'Tu email no se guardó. Revisa tu conexión e intenta de nuevo.' : 'Your email was not saved. Check your connection and try again.', 'bad');
+    }).then(function () {
+      wlSend.disabled = false;
     });
-  })();
+  });
+
+  /* ── Scroll Reveal Observer ────────────────────────────── */
+  if ('IntersectionObserver' in window) {
+    var io = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) {
+        if (en.isIntersecting) {
+          en.target.classList.add('in');
+          io.unobserve(en.target);
+        }
+      });
+    }, { threshold: 0.12 });
+    document.querySelectorAll('.reveal').forEach(function (el) { io.observe(el); });
+  } else {
+    document.querySelectorAll('.reveal').forEach(function (el) { el.classList.add('in'); });
+  }
+
+  /* ── Init ──────────────────────────────────────────────── */
+  applyLang(lang);
+})();
 </script>
 </body>
 </html>
