@@ -961,6 +961,7 @@
     line-height: 1.6;
     overflow-x: auto;
   }
+  #tools { scroll-margin-top: 6rem; }
   .tool-tiles { display: grid; gap: 0.7rem; margin-top: auto; }
   .tool-tile {
     display: flex;
@@ -1300,7 +1301,7 @@
           <p data-i18n="install_help">Después de una actualización o un cambio, vuelve a ejecutar check. También puedes usar snapshot para guardar el estado con confirmación y diff para comparar contra la referencia seleccionada. Una referencia registra cómo estaba el proyecto al guardarla.</p>
         </div>
 
-        <div class="box-card reveal">
+        <div class="box-card reveal" id="tools">
           <h3 data-i18n="ic_b_t">Otras formas de comprobar</h3>
           <p data-i18n="ic_b_d">Puedes explorar más ejemplos o abrir evidencia que alguien te haya compartido.</p>
           <div class="tool-tiles">

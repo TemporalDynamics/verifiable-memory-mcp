@@ -3,36 +3,21 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>Verificador — Evidence Record</title>
+<meta name="color-scheme" content="light">
+<title>Verificar evidencia compartida · Verifiable Memory</title>
 <style>
   :root {
-    --bg: #f5f4ec;
+    --bg: #f4f6fa;
     --card: #ffffff;
-    --ink: #1d1d1b;
-    --muted: #6b6b66;
-    --line: #e2e0d5;
+    --ink: #0d0f14;
+    --muted: #555d70;
+    --line: #dde3ee;
     --green: #136f63;
     --green-soft: #e3f0ee;
     --red: #b3261e;
     --red-soft: #f9e7e6;
-    --idle: #9a988e;
-    --focus: #136f63;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #14140f;
-      --card: #1e1e18;
-      --ink: #f0efe6;
-      --muted: #a3a299;
-      --line: #33332a;
-      --green: #4cc2a9;
-      --green-soft: #11332e;
-      --red: #ff7a70;
-      --red-soft: #3a1715;
-      --idle: #6e6d64;
-      --focus: #4cc2a9;
-    }
+    --idle: #555d70;
+    --focus: #2563eb;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; padding: 0; }
@@ -41,37 +26,35 @@
     color: var(--ink);
     font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
     min-height: 100dvh;
-    display: flex;
-    justify-content: center;
-    padding: 1rem;
   }
   main {
-    width: 100%;
-    max-width: 28rem;
+    width: calc(100% - 2.5rem);
+    max-width: 42rem;
     background: var(--card);
-    border: 1px solid var(--line);
-    border-radius: 16px;
-    padding: 1.25rem;
-    margin: auto 0;
+    border: 2px solid var(--ink);
+    border-radius: 22px;
+    box-shadow: 5px 5px 0 var(--ink);
+    padding: clamp(1rem, 4vw, 2rem);
+    margin: clamp(1.5rem, 5vw, 3.5rem) auto;
+    overflow-wrap: anywhere;
   }
-  header { display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; }
-  h1 { font-size: 1.05rem; margin: 0; letter-spacing: -.01em; }
+  h1 { font-size: clamp(1.6rem, 4vw, 2.4rem); margin: 0; letter-spacing: -.035em; font-weight: 800; line-height: 1.12; }
   .sub { color: var(--muted); font-size: .8rem; margin: .15rem 0 0; }
   #langToggle {
-    border: 1px solid var(--line); background: transparent; color: var(--muted);
-    border-radius: 8px; padding: .3rem .55rem; font-size: .75rem; cursor: pointer;
-    min-height: 32px;
+    border: 1px solid var(--ink); background: #fff; color: var(--ink);
+    border-radius: 999px; padding: .3rem .65rem; font-weight: 800; cursor: pointer;
+    min-height: 36px;
   }
   .light {
     display: flex; flex-direction: column; align-items: center;
     padding: 1.5rem 0 1.25rem;
   }
   .circle {
-    width: 9rem; height: 9rem; border-radius: 50%;
+    width: 6rem; height: 6rem; border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     border: 4px dashed var(--idle);
     color: var(--idle);
-    font-size: 3.4rem;
+    font-size: 2.5rem;
     transition: transform .18s ease, background .18s ease, border-color .18s ease;
     user-select: none;
   }
@@ -84,6 +67,7 @@
   .badge-row { margin: 0; font-size: .85rem; display: flex; gap: .4rem; align-items: center; }
   .badge-label { color: var(--muted); }
   .badge-value { font-weight: 600; }
+  #lifecycleArea[hidden], .badge-row[hidden] { display: none; }
   .verdict.green { color: var(--green); }
   .verdict.red   { color: var(--red); }
   #statusline { text-align: center; color: var(--muted); font-size: .9rem; margin: .35rem 0 1rem; min-height: 1.3em; }
@@ -91,12 +75,13 @@
   .drop {
     border: 2px dashed var(--line); border-radius: 12px;
     padding: 1rem; text-align: center; color: var(--muted); font-size: .9rem;
+    background: var(--bg);
   }
   .drop.over { border-color: var(--focus); color: var(--ink); }
   .pick {
     display: inline-block; margin-top: .55rem;
-    background: var(--ink); color: var(--bg);
-    border-radius: 10px; padding: .65rem 1.1rem;
+    background: var(--ink); color: #d4ff00;
+    border-radius: 999px; padding: .65rem 1.1rem;
     font-weight: 600; cursor: pointer; min-height: 44px; line-height: 1.8;
   }
   .pick:focus-within { outline: 3px solid var(--focus); outline-offset: 2px; }
@@ -125,20 +110,73 @@
   }
   summary { cursor: pointer; color: var(--muted); min-height: 32px; display: flex; align-items: center; }
   dl { display: grid; grid-template-columns: auto 1fr; gap: .25rem .75rem; margin: .6rem 0 0; }
-  dt { color: var(--muted); white-space: nowrap; }
+  dt { color: var(--muted); }
+  @media (max-width: 520px) { dl { grid-template-columns: minmax(0, 1fr); } }
   dd { margin: 0; overflow-wrap: anywhere; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: .78rem; }
   dd.plain { font-family: inherit; font-size: .85rem; }
   footer { margin-top: 1.1rem; color: var(--muted); font-size: .72rem; line-height: 1.45; }
+
+  /* Keep the product shell inline so this tool can be opened on its own. */
+  .product-header { background: #fff; border-bottom: 2px solid var(--ink); }
+  .product-nav {
+    width: min(100%, 68rem);
+    margin-inline: auto;
+    padding: .7rem 1.25rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: .65rem 1rem;
+    flex-wrap: wrap;
+  }
+  .product-brand {
+    display: inline-flex;
+    align-items: center;
+    gap: .55rem;
+    color: var(--ink);
+    font-size: .95rem;
+    font-weight: 800;
+    text-decoration: none;
+  }
+  .product-mark {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 8px;
+    color: #d4ff00;
+    background: var(--ink);
+    font-size: .72rem;
+  }
+  .product-links { display: flex; flex-wrap: wrap; align-items: center; gap: .2rem 1rem; }
+  .product-links a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    color: #242936;
+    text-decoration: none;
+    font-size: .88rem;
+    font-weight: 700;
+  }
+  .product-links a:hover { color: #1d4ed8; text-decoration: underline; }
+  :focus-visible { outline: 3px solid #2563eb; outline-offset: 3px; }
 </style>
 </head>
 <body>
+<header class="product-header">
+  <nav class="product-nav" aria-label="Verifiable Memory">
+    <a class="product-brand" href="../index.html"><span class="product-mark" aria-hidden="true">VM</span>Verifiable Memory</a>
+    <div class="product-links">
+      <a id="t_back" href="../index.html#tools">← Volver a herramientas</a>
+      <a id="t_sandbox" href="../sandbox/index.html">Sandbox</a>
+      <button id="langToggle" type="button" aria-label="Switch to English">EN</button>
+    </div>
+  </nav>
+</header>
 <main>
   <header>
-    <div>
-      <h1 id="t_title">ECOsystem Verifier</h1>
-      <p class="sub" id="t_sub">.eco verifier</p>
-    </div>
-    <button id="langToggle" type="button" aria-label="Switch language">EN</button>
+    <h1 id="t_title">Verificar evidencia compartida</h1>
+    <p class="sub" id="t_sub">Comprobación local de archivos .eco, .ecox y registros de evidencia.</p>
   </header>
 
   <div class="light">
@@ -513,7 +551,11 @@
 (function () {
   const I18N = {
     es: {
-      title: "ECOsistema Verifier",
+      title: "Verificar evidencia compartida",
+      subtitle: "Comprobación local de archivos .eco, .ecox y registros de evidencia.",
+      back: "← Volver a herramientas",
+      sandbox: "Ejemplos interactivos",
+      toggleLabel: "Switch to English",
       drop: "Arrastra y suelta un .eco, .ecox o Evidence Record aquí",
       pick: "Elegir archivo",
       anchor: "Hash externo confiable de bundleText (SHA-256 de bytes UTF-8, opcional)",
@@ -585,7 +627,11 @@
       toggle: "EN", langName: "es"
     },
     en: {
-      title: "ECOsystem Verifier",
+      title: "Verify shared evidence",
+      subtitle: "Check .eco, .ecox, and Evidence Records on your device.",
+      back: "← Back to tools",
+      sandbox: "Interactive examples",
+      toggleLabel: "Cambiar a español",
       drop: "Drag and drop a .eco, .ecox, or Evidence Record here",
       pick: "Choose file",
       anchor: "Trusted external hash of bundleText (SHA-256 of UTF-8 bytes, optional)",
@@ -659,6 +705,10 @@
   };
 
   let lang = (navigator.language || "es").toLowerCase().startsWith("es") ? "es" : "en";
+  try {
+    const preferredLang = localStorage.getItem("vmmcp-lang");
+    if (preferredLang === "es" || preferredLang === "en") lang = preferredLang;
+  } catch (_) {}
   let lastBytes = null;
   let strictRecordBytes = null;
   let strictReceiptBytes = null;
@@ -674,7 +724,12 @@
 
   function applyLang() {
     document.documentElement.lang = t("langName");
+    document.title = t("title") + " · Verifiable Memory";
     $("t_title").textContent = t("title");
+    $("t_sub").textContent = t("subtitle");
+    $("t_back").textContent = t("back");
+    $("t_sandbox").textContent = t("sandbox");
+    $("langToggle").setAttribute("aria-label", t("toggleLabel"));
     $("t_drop").textContent = t("drop");
     $("t_pick").textContent = t("pick");
     $("t_anchor").textContent = t("anchor");
@@ -923,6 +978,7 @@
 
   $("langToggle").addEventListener("click", () => {
     lang = lang === "es" ? "en" : "es";
+    try { localStorage.setItem("vmmcp-lang", lang); } catch (_) {}
     applyLang();
   });
 
